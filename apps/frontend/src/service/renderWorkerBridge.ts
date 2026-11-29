@@ -154,6 +154,7 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 	const sceneBatchEncoder = new TextEncoder();
 	const pendingSceneBatch: { cmd: Command; epoch: number; dispatchSeq: number }[] = [];
 	let sceneBatchScheduled = false;
+	let atomicSceneBatch: typeof pendingSceneBatch | null = null;
 	const flushSceneBatch = () => {
 		sceneBatchScheduled = false;
 		if (!worker || pendingSceneBatch.length === 0) return;
@@ -740,10 +741,25 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 		});
 	};
 
+	// An APG commit must cross the worker boundary as one batch, including creates.
+	const batchSceneUpdates = (apply: () => void) => {
+		if (atomicSceneBatch) { apply(); return; }
+		flushSceneBatch();
+		const batch: typeof pendingSceneBatch = [];
+		atomicSceneBatch = batch;
+		try { apply(); }
+		finally {
+			atomicSceneBatch = null;
+			pendingSceneBatch.push(...batch);
+			flushSceneBatch();
+		}
+	};
+
 	const syncCommandState = (cmd: Command) => {
 		if (!worker || !offscreenEnabled) return;
 		flushIncrementalCommands();
 		const data = { cmd: cloneCommandForStateSync(cmd), epoch: sceneEpoch, dispatchSeq: ++dispatchSeq };
+		if (atomicSceneBatch) { atomicSceneBatch.push(data); return; }
 		if (cmd.type === "scene-op" && cmd.sceneOperation?.kind === "element.append") {
 			pendingSceneBatch.push(data);
 			if (pendingSceneBatch.length >= 128) flushSceneBatch();
@@ -953,6 +969,7 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 		renderDirtyRect,
 		renderDirtyRects,
 		syncCommandState,
+		batchSceneUpdates,
 		requestRenderWatermarks,
 		requestRenderIR,
 		waitForSceneOperationRender,

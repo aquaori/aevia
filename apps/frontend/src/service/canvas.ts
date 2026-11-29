@@ -9,6 +9,7 @@ import {
 	type StrokeState,
 } from "./strokeRasterizer";
 import { SceneEngine } from "../scene/sceneEngine";
+import { onSceneImageReady } from "../scene/imageResources";
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const uiCanvasRef = ref<HTMLCanvasElement | null>(null);
@@ -19,6 +20,13 @@ const uiCtx = ref<CanvasRenderingContext2D | null>(null);
 const incrementalStrokeStates = new Map<string, StrokeState>();
 const activeStrokeIds = new Set<string>();
 const fallbackSceneEngine = new SceneEngine();
+onSceneImageReady(asset => {
+	const bounds = fallbackSceneEngine.invalidateImage(asset);
+	if (!canvasRef.value || !ctx.value || bounds.length === 0) return;
+	const dpr = window.devicePixelRatio || 1;
+	const width = canvasRef.value.width / dpr, height = canvasRef.value.height / dpr;
+	fallbackSceneEngine.renderDirtyRegions(ctx.value, bounds.map(box => ({ minX: box.minX * width, minY: box.minY * height, maxX: box.maxX * width, maxY: box.maxY * height, width: box.width * width, height: box.height * height })), width, height);
+});
 const hasPendingSceneDependencies = () => fallbackSceneEngine.hasPendingDependencies();
 // The main-thread fallback engine is the only scene source when OffscreenCanvas
 // is unavailable, so plugin reads must come from here instead of the worker.

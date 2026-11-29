@@ -20,7 +20,7 @@ crosses the boundary: no DOM, `window`, `fetch`, timers, `require`, filesystem, 
 | `apg.readResource` | `() => Json \| null` | Returns the parsed command `resource` for a `system` plugin whose running command declares one; otherwise `null`. |
 | `apg.writeSharedState` | `(value: Json) => void` | Queues a `storage.shared` effect. At most one per invocation. |
 | `apg.preview` | `(text: string) => void` | Queues a `ui.preview` effect; the string is limited to 4096 characters. |
-| `apg.mutate` | `(request: MutateRequest \| MutateRequest[]) => void` | Queues a `scene.write` effect: 1-8 native elements sharing one history group. A `shape.create` is a shape; `text.create` / `sticky.create` place a native caption or note (`box` normalised 0..1, text up to 200 characters). At most one mutation effect per invocation. |
+| `apg.mutate` | `(request: MutateRequest \| MutateRequest[]) => void` | Queues a `scene.write` effect: 1-8 native elements sharing one atomic server commit and history group. A `shape.create` is a shape; `text.create` / `sticky.create` place a native caption or note (`box` normalised 0..1, text up to 200 characters). At most one mutation effect per invocation. |
 | `apg.download` | `(file: {name, mime, text}) => void` | Queues a `ui.download` effect. `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; `mime` is `application/json`, `text/plain` or `text/csv`; `text` is at most 64 KiB. |
 
 Handlers are **synchronous**. Returning a Promise throws
@@ -116,7 +116,7 @@ everything else itself:
 - `color` and `fillColor` must match `#RRGGBB` (the runtime accepts either case; the
   compiler normalizes nothing).
 - `size` must be in `0.1..30`, `opacity` in `0..1`.
-- Unknown keys, `kind` other than `shape.create`, non-finite numbers, and a degenerate
+- Unknown keys, unsupported `kind`, non-finite numbers, and a degenerate
   box (`< 0.001` in both axes) are rejected (`APG invalid native shape`, `APG empty shape`).
 - The host allocates every element id and Lamport value; the guest cannot choose identity,
   clock, layer, history group or asset references.
@@ -243,3 +243,7 @@ This is **not** a sandbox: it has no memory, stack, deadline or message limits, 
 product never runs it. Isolation claims must be backed by `apgSandbox.unit.spec.ts`, not by
 this mock. The mock is exercised against the three executable official plugins in
 `packages/plugin-sdk/mock/index.spec.ts`.
+
+## Archived images and semantic components
+
+`MutateRequest` also accepts `image.create`, `component.create` and `component.replace`; see the exact request interfaces in `packages/plugin-sdk/index.d.ts`. The host assigns package identity and scene IDs. Image requests carry `assetPath`, SHA-256 `contentHash`, MIME, intrinsic `width`/`height` and a normalized `box`. Component requests carry `componentType`, a positive `schemaVersion`, bounded JSON `data` and 1–8 native fallback requests. Replace additionally names the existing `elementId`; its identity/type must match and its version cannot decrease. A component fallback cannot contain another component or a path. Package/scene budgets and deployment compatibility are documented in [future-work.md](future-work.md).

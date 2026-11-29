@@ -2,7 +2,7 @@
 import type { RenderIRDelta, RenderIRFrame } from "./renderIR";
 
 const MAGIC = 0x52495641; // AVIR
-const VERSION = 1;
+const VERSION = 2;
 const HEADER_BYTES = 16;
 
 const checksum = (bytes: Uint8Array) => {
@@ -17,7 +17,7 @@ const validItem = (item: unknown) => {
 	const atom = value.atom as Record<string, unknown> | null;
 	const handle = value.handle as Record<string, unknown> | null;
 	return typeof value.id === "string" && !!atom && typeof atom.atomId === "string" && typeof atom.elementId === "string" &&
-		["dot", "quadratic", "shape", "glyph", "bitmap"].includes(String(atom.primitive)) && !!atom.bounds &&
+		["dot", "quadratic", "shape", "glyph", "bitmap", "image"].includes(String(atom.primitive)) && !!atom.bounds &&
 		!!handle && handle.id === value.id && Number.isSafeInteger(handle.generation) && typeof handle.epoch === "string" &&
 		Array.isArray(value.matrix) && value.matrix.length === 6 && value.matrix.every(Number.isFinite) &&
 		Array.isArray(value.erasedIntervals) && Array.isArray(value.eraseMasks);

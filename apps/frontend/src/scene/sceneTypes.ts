@@ -73,7 +73,14 @@ export interface BitmapAtom extends RenderAtomBase {
 	box: AabbBox;
 }
 
-export type RenderAtom = DotAtom | QuadraticAtom | ShapeAtom | GlyphAtom | BitmapAtom;
+export interface ImageAtom extends RenderAtomBase {
+	recipeId: "image";
+	primitive: "image";
+	asset: import("@collaborative-whiteboard/shared").ApgImageAsset;
+	box: AabbBox;
+}
+
+export type RenderAtom = DotAtom | QuadraticAtom | ShapeAtom | GlyphAtom | BitmapAtom | ImageAtom;
 
 export interface TextCharacterState {
 	charId: string;

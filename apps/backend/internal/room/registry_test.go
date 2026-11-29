@@ -2,6 +2,7 @@ package room
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -286,4 +287,64 @@ func waitForStopped(t *testing.T, actor *Actor) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("actor did not stop in time")
+}
+
+func TestNotifyUserPresenceLifecycle(t *testing.T) {
+	for _, closeConnection := range []bool{true, false} {
+		name := "role change"
+		if closeConnection {
+			name = "forced leave"
+		}
+		t.Run(name, func(t *testing.T) {
+			watcher := make(chan Outbound, 8)
+			target := make(chan Outbound, 8)
+			historyCtx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			// Isolate notifications from periodic pressure broadcasts.
+			a := &Actor{state: NewState(domain.Room{RoomID: "room-1", TotalPage: 1}, nil), pressureLastChecked: time.Now().Add(time.Hour), historySessions: map[ClientID]*pageHistorySession{"target": {cancel: cancel}}}
+			a.state.Clients["watcher"] = ClientInfo{ID: "watcher", UserID: "owner", Send: watcher}
+			a.state.Clients["target"] = ClientInfo{ID: "target", UserID: "guest", UserName: "Bob", Send: target}
+			kind := "role.changed"
+			if closeConnection {
+				kind = "access.revoked"
+			}
+			a.handle(notifyUserMessage{UserID: "guest", Type: kind, Role: "viewer", Close: closeConnection})
+			if event := <-target; event.JSON.(Envelope).Type != kind {
+				t.Fatal("target notice missing")
+			}
+			if !closeConnection {
+				if len(a.state.Clients) != 2 || len(watcher) != 0 || historyCtx.Err() != nil {
+					t.Fatal("role change disconnected a member")
+				}
+				return
+			}
+			if event := <-target; !event.Close {
+				t.Fatal("revoked client was not closed")
+			}
+			if len(a.state.Clients) != 1 || historyCtx.Err() == nil {
+				t.Fatal("forced leave did not remove client and cancel history")
+			}
+			if len(watcher) != 1 {
+				t.Fatalf("expected one membership update, got %d", len(watcher))
+			}
+			event := <-watcher
+			var notice Envelope
+			if event.JSON != nil {
+				notice = event.JSON.(Envelope)
+			} else if err := json.Unmarshal(event.Text, &notice); err != nil {
+				t.Fatal(err)
+			}
+			if notice.Type != "online-count-change" || notice.Data["type"] != "leave" || notice.Data["userId"] != "guest" || notice.Data["userName"] != "Bob" {
+				t.Fatalf("invalid leave notice: %+v", notice)
+			}
+			count, ok := domain.Int(notice.Data["onlineCount"])
+			if !ok || count != 1 {
+				t.Fatalf("stale online count: %+v", notice)
+			}
+			a.handleLeave(leaveMessage{ClientID: "target"})
+			if len(watcher) != 0 {
+				t.Fatal("socket cleanup duplicated leave notice")
+			}
+		})
+	}
 }

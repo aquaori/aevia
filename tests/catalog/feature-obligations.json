@@ -1,6 +1,4 @@
 {
-	"schemaVersion": 1,
-	"scope": "Backend HTTP routes, WebSocket event types, accepted scene-operation kinds, frontend routes and built-in tool IDs; per-tool interaction scenarios and full product coverage are not yet complete.",
 	"obligations": [
 		{
 			"id": "http.apg.state.read",
@@ -955,6 +953,48 @@
 			"state": "uncovered",
 			"oracle": "Sticker input handles a successful asset and a missing or failed asset without corrupting the scene.",
 			"evidence": []
+		},
+		{
+			"id": "ws.scene-batch",
+			"kind": "ws",
+			"surface": "scene-batch",
+			"state": "obligation_verified",
+			"oracle": "Atomic scene batch persists and replays with one room sequence; retries are idempotent.",
+			"evidence": [
+				"go:TestSceneBatchReplayAndIdempotency"
+			]
+		},
+		{
+			"id": "scene.component.replace",
+			"kind": "scene",
+			"surface": "component.replace",
+			"state": "obligation_verified",
+			"oracle": "Atomic scene batch persists and replays with one room sequence; retries are idempotent.",
+			"evidence": [
+				"go:TestSceneBatchReplayAndIdempotency"
+			]
+		},
+		{
+			"id": "ws.page-history-ack",
+			"kind": "ws",
+			"surface": "page-history-ack",
+			"state": "obligation_verified",
+			"oracle": "History waits for matching credit and cancellation prevents further blocks.",
+			"evidence": [
+				"go:TestPageHistoryFlowControl"
+			]
+		},
+		{
+			"id": "ws.page-history-cancel",
+			"kind": "ws",
+			"surface": "page-history-cancel",
+			"state": "obligation_verified",
+			"oracle": "History waits for matching credit and cancellation prevents further blocks.",
+			"evidence": [
+				"go:TestPageHistoryFlowControl"
+			]
 		}
-	]
+	],
+	"schemaVersion": 1,
+	"scope": "Backend HTTP routes, WebSocket event types, accepted scene-operation kinds, frontend routes and built-in tool IDs; per-tool interaction scenarios and full product coverage are not yet complete."
 }

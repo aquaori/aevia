@@ -50,7 +50,7 @@ covered: the export step presses `Alt+Shift+4` on the page instead of clicking t
 | APG-03 | Backend plugin management | Partially verified | `gateway/apg_handler_test.go`, `gateway/apg_business_test.go`, `storage/apg_state_test.go` (role+CAS single statement, concurrency, restart, schema downgrade guard), `apgStateNotice.unit.spec.ts` (notice filtering), Lab case |
 | APG-04 | Editor extension points | Partially verified | `apgCatalog.unit.spec.ts` (contribution index, preset→native selection), `apg-contributions.browser.spec.ts`, Lab case (preset stroke reaches the peer canvas, palette colour sampled from the ink pixels); no dynamic toolbar/menu/gesture contribution |
 | APG-05 | SDK and sandbox runtime | Partially verified | `apgSandbox.unit.spec.ts` (isolation, interruption, phase whitelist, disposal, 8-worker cap); `packages/plugin-sdk/mock` + its spec for author-side testing |
-| APG-06 | Collaboration compatibility | Partially verified | `apgSandbox.unit.spec.ts` (forged effects, host IDs, native replay, shape bundle sharing one history group), Lab case; no image assets or generic scene components |
+| APG-06 | Collaboration compatibility | Partially verified | `apgSandbox.unit.spec.ts` (forged effects, host IDs, native replay, shape bundle sharing one history group), Lab case; image assets and semantic components now have an implementation; see `future-work.md` for new evidence boundaries |
 | APG-07 | Official plugin migration | Partially verified | CLI lifecycle test for all seven packages, Lab case for three executable plugins (counter, template, export); declarative presets are new, not migrations |
 | APG-08 | Test and developer toolchain | Partially verified | The suites above, `tests/catalog/*-obligations.json`, Node mock host, `docs/apg/*`, measured APG on/off drawing latency (`performance.md`); still no dedicated APG performance case |
 
@@ -290,14 +290,9 @@ canvas and the counter after the template plugin was disabled.
 
 Gaps, stated plainly:
 
-- Output is limited to 1..8 native shapes sharing one history group. That is undo-level
-  atomicity, not a server transaction: there is no generic semantic scene component, no
-  component schema versioning, and no multi-op server-side commit.
-- Shared assets are archived `assets/*.json` templates consumed by plugin code; there is no
-  image asset pipeline, no `drawImage` path, no per-room asset ACL, and no persisted asset
-  reference in scene operations.
-- Replay and revocation are verified for the two-element template and the counter; larger
-  multi-element scenes, text, images and missing-archive behavior are not covered.
+- The scene extensions now support transactionally committed bundles, images and semantic components;
+  the new validation scope is in [future-work.md](future-work.md). Arbitrary large images and
+  missing-archive/browser-matrix behavior are not fully accepted by the local business case.
 - Undo/redo is asserted only through the Lab case's keyboard path on the template bundle
   (one undo removes both shapes on the peer, redo restores them). Redo of an undone *shared
   state* write is not a concept the system has; state is revisioned, not undoable.
@@ -362,13 +357,10 @@ official plugins and found no difference beyond run-to-run noise (latest on-arm 
 cost of an actually-executing plugin are still unmeasured. The acceptance matrix itself and
 the E2E regression must be re-run after any further source change.
 
-## Not implemented
+## Previously deferred scene capabilities
 
-Three capabilities are out of scope for this delivery and are **not** claimed anywhere:
-image assets rendered inside the scene, semantic scene components with schema migration, and a
-server-side atomic multi-operation commit (the current shape bundle shares one history group but
-is N independent commands). [future-work.md](future-work.md) specifies each one against the real
-files it must touch.
+Images, semantic components and atomic multi-operation commits now have implementations;
+[future-work.md](future-work.md) describes the supported scope and remaining validation.
 
 ## Unverified claims to avoid
 
@@ -412,3 +404,9 @@ npm run lab:obligations:check
 # Real two-browser APG case
 npx tsx tests/run-system.ts --profile=single --yes "--only=case:apg-official-business"
 ```
+
+## Scene extension verification
+
+The extended external business case passed in run `05fa6fdf-7f7c-4ed6-be8f-d986e040b9fa` in the APG implementation worktree. It exercised component creation, version upgrade, undo/redo, both clients decoding the archived image and a late join with the plugin disabled. This is local Chromium evidence; it does not establish hosted CI, Linux or other browsers. The integrated runtime is checked separately by the managed CI profile.
+
+Current scene extensions, history and concurrency verification are summarized in [the stability implementation report](../stability-implementation.md). Earlier run tables above are historical evidence, not the final integrated source identity.

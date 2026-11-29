@@ -84,7 +84,9 @@ func TestAPGOfficialPackageLifecycle(t *testing.T) {
 	}
 	updated := shape.Manifest
 	updated.Version = "1.1.0"
-	updated.Contributes.Commands[0].Resource = ""
+	for i := range updated.Contributes.Commands {
+		updated.Contributes.Commands[i].Resource = ""
+	}
 	updated.Permissions = append(updated.Permissions, "storage.shared")
 	data, _ := json.Marshal(updated)
 	if err := os.WriteFile(filepath.Join(source, "manifest.json"), data, 0600); err != nil {

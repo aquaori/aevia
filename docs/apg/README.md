@@ -3,12 +3,12 @@
 APG is the plugin system for the Aevia collaborative whiteboard. It lets a deployment
 extend the product with declarative UI contributions (color palettes, brush presets) and
 with sandboxed JavaScript commands that can read a bounded scene snapshot, emit 1–8 native
-elements (shapes, or a text caption and a sticky note) as one undo group, read/write one
+elements (shapes, text, sticky notes, archived images or semantic components) as one atomic undo group, read/write one
 room-scoped shared value, hand the user an inert text file to download, and show a short
 preview.
 
-This directory documents the system that exists in the working tree on branch
-`feat/aevia-plugin`. It describes implemented behavior only. Anything aspirational is
+This directory describes the APG development and stability integration implementation.
+It describes implemented behavior only. Anything aspirational is
 marked **Not implemented** or **Unverified**.
 
 ## Problem statement
@@ -220,9 +220,8 @@ trust-verified official-plugin catalog load costs ≈2.1 ms. Plugin execution co
 larger catalogs are unmeasured. See `docs/apg/performance.md`.
 
 **Per-item acceptance:** `docs/apg/acceptance.md`; the end-to-end handoff summary with
-commands, environments and remaining gaps is `docs/apg/report.md`. The three capabilities that
-are deliberately not implemented (scene images, semantic components, atomic multi-op commit)
-are specified in `docs/apg/future-work.md`, with the exact files each one must touch.
+commands, environments and remaining gaps is `docs/apg/report.md`. Scene images, semantic components and atomic multi-operation commits now have implementations;
+`docs/apg/future-work.md` documents their contracts and remaining validation.
 **Not implemented:** a plugin marketplace, remote installation, third-party repository
 subscriptions, server-persisted per-user plugin preferences, plugin hot-patching without
 a catalog change, and any plugin access to network, DOM, clipboard or filesystem.
@@ -245,3 +244,5 @@ a catalog change, and any plugin access to network, DOM, clipboard or filesystem
 | Native operation | Ordinary `SceneOperationEnvelopeV2` scene command, replayable without the plugin |
 | Shared state | One JSON value per `(room, plugin)` with a monotonic revision |
 | Revocation | Removal of a plugin's worker and commands because it was disabled, replaced or the context changed |
+
+The scene extensions and their remaining validation are documented in [future-work.md](future-work.md).

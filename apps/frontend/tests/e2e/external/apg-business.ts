@@ -12,7 +12,9 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
   const cli = (...args: string[]) => execFileSync(binary, ["--dir", dir, ...args], { env: { ...process.env, APG_TRUST_STORE: dir + "/trust.json", APG_TRUST_POLICY: "require-signed" }, timeout: 15000 });
   const { roomId, users } = await createRoomWithUsers(context.config, ["APGA", "APGB"]);
   const diagnostics: string[] = [];
+  let batchFrames=0;
   const open = (user: typeof users[number]) => openRoomPage(context.browser, context.config, user, page => {
+    page.on("websocket", socket => socket.on("framesent", ({payload}) => { if(typeof payload!=="string")return; try { if(JSON.parse(payload).type==="scene-batch")batchFrames++; } catch { /* Binary drawing frames. */ } }));
     page.on("pageerror", error => diagnostics.push("page: " + error.message));
     page.on("console", message => { if (["warning","error"].includes(message.type())) diagnostics.push(message.type() + ": " + message.text()); });
     page.on("requestfailed", request => diagnostics.push(request.url() + ": " + request.failure()?.errorText));
@@ -104,6 +106,36 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const countedText = (await counted.textContent()) ?? "";
     const countedNumber = Number(/Visible elements: (\d+)/.exec(countedText)?.[1] ?? "0");
     if (countedNumber < 4) throw new Error("Scene inspector did not count the plugin text elements: " + countedText);
+    const componentRoi = { x: Math.round(viewport.width*0.06), y: Math.round(viewport.height*0.61), width: Math.round(viewport.width*0.37), height: Math.round(viewport.height*0.22) };
+    const beforeComponent = await captureCanvasSample(b.page,componentRoi);
+    await run(a,"aevia.shape-template:component","Semantic card inserted");
+    await waitForCanvasChange(b.page,beforeComponent,{roi:componentRoi,timeoutMs:15000});
+    const componentV1 = await captureCanvasSample(b.page,componentRoi);
+    await run(a,"aevia.shape-template:upgrade","Semantic card upgraded");
+    await waitForCanvasChange(b.page,componentV1,{roi:componentRoi,timeoutMs:15000});
+    await pressUndo(a.page);
+    const undoDeadline=Date.now()+10000;
+    while (measureInk(componentV1,await captureCanvasSample(b.page,componentRoi)).coverage>0.005) {
+      if(Date.now()>undoDeadline)throw new Error("Component upgrade undo did not restore v1");
+      await b.page.waitForTimeout(40);
+    }
+    await pressRedo(a.page);
+    await waitForCanvasChange(b.page,componentV1,{roi:componentRoi,timeoutMs:15000});
+    await run(a,"aevia.shape-template:image","Image inserted");
+    const imageRoi={x:Math.round(viewport.width*0.8),y:Math.round(viewport.height*0.1),width:Math.round(viewport.width*0.06),height:Math.round(viewport.height*0.06)};
+    const waitImage = async (client: typeof a) => {
+      const deadline=Date.now()+15000;
+      while(true){
+        const pixels=(await captureCanvasSample(client.page,imageRoi)).pixels ?? [];
+        let green=0;
+        for(let index=0;index<pixels.length;index+=4)if(Math.abs(pixels[index]!-22)<5&&Math.abs(pixels[index+1]!-163)<5&&Math.abs(pixels[index+2]!-74)<5)green++;
+        if(green>pixels.length/8)return;
+        if(Date.now()>deadline)throw new Error("Image bytes did not reach the canvas");
+        await client.page.waitForTimeout(40);
+      }
+    };
+    await Promise.all([waitImage(a),waitImage(b)]);
+    if(batchFrames<5)throw new Error("Plugin templates did not use atomic batches");
     cli("disable","aevia.shape-template");
     disabled = true;
     const insertButton = a.page.locator('[data-apg-command="aevia.shape-template:insert"]');
@@ -118,11 +150,12 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const user = await joinRoom(context.config,roomId,"APGLate");
     late = await open(user);
     await waitForNonBlankCanvas(late.page, { timeoutMs: 20000 });
+    await waitImage(late);
     const replay = await compareCanvasPages(b.page,late.page,{threshold:0.012});
     if (replay.diffRatio > replay.passThreshold) throw new Error("APG history requires disabled plugin");
     await late.page.getByTestId("apg-panel").locator("summary").click();
     await run(late,"aevia.shared-counter:read","Counter: 1");
-    return {status:"passed",failureType:"none",metrics:{diffRatio:diff.diffRatio,replayDiffRatio:replay.diffRatio,inkDiffRatio:inkDiff.diffRatio},artifacts:[]};
+    return {status:"passed",failureType:"none",metrics:{diffRatio:diff.diffRatio,replayDiffRatio:replay.diffRatio,inkDiffRatio:inkDiff.diffRatio,batchFrames},artifacts:[]};
   } catch (error) {
     throw new Error(String(error) + "\nAPG browser diagnostics:\n" + diagnostics.slice(-20).join("\n"), { cause: error });
   } finally {

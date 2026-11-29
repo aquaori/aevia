@@ -202,6 +202,7 @@ func decrement(values map[string]int, key string) {
 }
 
 type wsEventLimiter struct {
+	history  tokenBucket
 	realtime tokenBucket
 	reliable tokenBucket
 	mu       sync.Mutex
@@ -209,6 +210,9 @@ type wsEventLimiter struct {
 
 func newWSEventLimiter(cfg config.Config) *wsEventLimiter {
 	return &wsEventLimiter{
+		// One history chunk is paced to at most 1/ms. Keep control credit
+		// separate from edit tokens, with headroom while still bounding abuse.
+		history:  newTokenBucket(2000, 2000),
 		realtime: newTokenBucket(float64(cfg.WSRealtimePerSecond), cfg.WSRealtimeBurst),
 		reliable: newTokenBucket(float64(cfg.WSReliablePerSecond), cfg.WSReliableBurst),
 	}
@@ -218,6 +222,9 @@ func (l *wsEventLimiter) Allow(typ string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if typ == "page-history-ack" || typ == "page-history-cancel" {
+		return l.history.allow(now)
+	}
 	if isRealtimeEvent(typ) {
 		return l.realtime.allow(now)
 	}

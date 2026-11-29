@@ -64,6 +64,15 @@ describe("collab presence handlers", () => {
 		toastMock.info.mockReset();
 	});
 
+	it("reuses one presence notice during a burst while retaining every member", () => {
+		const { options, onlineCount, memberList } = createOptions();
+		const handlers=createCollabPresenceHandlers(options);
+		for(let i=0;i<100;i++) handlers.handleOnlineCountChange(message("online-count-change",{onlineCount:i+1,userId:`peer-${i}`,userName:`Peer ${i}`,type:"join"}));
+		expect(onlineCount.value).toBe(100);expect(memberList.value).toHaveLength(100);
+		expect(toastMock.info).toHaveBeenCalledTimes(100);
+		expect(new Set(toastMock.info.mock.calls.map(call=>call[1]?.id))).toEqual(new Set(["room-presence"]));
+	});
+
 	it("updates online count and keeps the member list deduplicated on join", () => {
 		const { options, onlineCount, memberList } = createOptions();
 		const handlers = createCollabPresenceHandlers(options);
@@ -73,7 +82,7 @@ describe("collab presence handlers", () => {
 		);
 		expect(onlineCount.value).toBe(4);
 		expect(memberList.value).toEqual([["u2", "Bob"]]);
-		expect(toastMock.info).toHaveBeenCalledWith("Bob 加入了房间");
+		expect(toastMock.info).toHaveBeenCalledWith("Bob 加入了房间", { id: "room-presence" });
 
 		handlers.handleOnlineCountChange(
 			message("online-count-change", { onlineCount: 5, userId: "u2", userName: "Bob", type: "join" })

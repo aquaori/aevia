@@ -470,6 +470,7 @@
 
 
 	const roomCollabTransport = createRoomCollabTransport({
+		batchSceneUpdates: workerBridge.batchSceneUpdates,
 		onInitialSceneReady: () => { initialSceneReady.value = true; },
 		recoverRenderer: async () => {
 			workerBridge.dispose();
@@ -537,6 +538,7 @@
 		removeCommand,
 		replaceLoadedPageWindow,
 		applyLoadedPageDelta,
+		mergePageHistory: commandStore.mergePageHistory,
 		clearClearedCommands,
 		requestCurrentPageResync,
 		cancelRejectedLocalCommand,
@@ -561,6 +563,7 @@
 	const isReconnecting = roomCollabTransport.isReconnecting;
 	const reconnectCount = roomCollabTransport.reconnectCount;
 	const localCommandService = createLocalCommandService({
+		batchSceneUpdates: workerBridge.batchSceneUpdates,
 		commands,
 		currentCommandIndex,
 		userId,
@@ -598,12 +601,13 @@
 			// silently blind on that render path.
 			return selectApgSceneSnapshot(frame, workerBridge.isOffscreenEnabled(), getFallbackRenderIR());
 		},
-		mutate: (_pluginId, request) => {
+		mutate: (pluginId, request) => {
+            const plugin = apgCatalog.value.plugins.find(entry => entry.manifest.id === pluginId);
 			if (!apgCanEdit()) throw new Error("Scene mutation denied");
 			// A bundle shares one host history group, so undo removes the whole template. Each
 			// element is still an ordinary scene operation; the guest never sees ids or clocks.
-			const commands = compileApgSceneMutations(request, { actorId: userId.value, roomId: roomId.value, pageId: currentPageId.value, allocateId: apgUuid, nextLamport: () => useLamportStore().getNextLamport() });
-			for (const command of commands) if (!roomCommandController.pushCommand(command).ok) throw new Error("Scene mutation failed");
+			const commands = compileApgSceneMutations(request, { pluginId, packageDigest: plugin?.digest, actorId: userId.value, roomId: roomId.value, pageId: currentPageId.value, allocateId: apgUuid, nextLamport: () => useLamportStore().getNextLamport() });
+			if (!roomCommandController.pushBatch(commands).ok) throw new Error("Scene mutation failed");
 		},
 		preview: (pluginId, text) => { apgPreview.value = { pluginId, text }; },
 		download: (_pluginId, file) => {

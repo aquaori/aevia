@@ -8,7 +8,8 @@
   "main": "main.js",
   "permissions": [
     "scene.write",
-    "ui.preview"
+    "ui.preview",
+    "scene.read"
   ],
   "contributes": {
     "commands": [
@@ -17,6 +18,21 @@
         "label": "Insert Card",
         "resource": "assets/card.json",
         "shortcut": "Alt+Shift+2"
+      },
+      {
+        "id": "component",
+        "label": "Insert Semantic Card",
+        "resource": "assets/card.json"
+      },
+      {
+        "id": "upgrade",
+        "label": "Upgrade Semantic Card",
+        "resource": "assets/card.json"
+      },
+      {
+        "id": "image",
+        "label": "Insert Image",
+        "resource": "assets/image.json"
       }
     ]
   }

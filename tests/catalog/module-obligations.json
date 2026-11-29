@@ -1,6 +1,4 @@
 {
-  "schemaVersion": 2,
-  "scope": "Every managed frontend, backend Go, and shared source module must be bound to executable test evidence or explicitly excluded with a reason and alternative verification.",
   "obligations": [
     {
       "id": "frontend:apps/frontend/src/App.vue",
@@ -474,6 +472,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/scene/imageResources.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/scene/imageResources.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/scene/imageResources.unit.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/scene/imageResources.unit.spec.ts",
+          "level": "unit"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/scene/matrix.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/scene/matrix.ts",
@@ -922,6 +934,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/service/historyScheduling.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/service/historyScheduling.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/service/historyScheduling.unit.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/historyScheduling.unit.spec.ts",
+          "level": "unit"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/service/localCommandService.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/service/localCommandService.ts",
@@ -946,6 +972,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/pageHistoryCache.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "browser",
+          "file": "apps/frontend/tests/browser/page-history-cache.browser.spec.ts",
+          "level": "browser"
         }
       ]
     },
@@ -1198,6 +1229,20 @@
         {
           "kind": "vitest",
           "file": "apps/frontend/src/store/accountStore.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/store/commandIndex.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/store/commandIndex.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/store/commandStore.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/store/commandStore.spec.ts",
           "level": "module"
         }
       ]
@@ -1517,14 +1562,6 @@
       "kind": "go",
       "path": "apps/backend/cmd/apg/state.go",
       "state": "covered",
-      "recommendedEvidence": [
-        {
-          "kind": "go",
-          "package": "./cmd/apg",
-          "file": "apps/backend/cmd/apg/main_test.go",
-          "level": "unit"
-        }
-      ],
       "owner": "apps/backend/cmd/apg/main_test.go",
       "evidence": [
         {
@@ -1882,6 +1919,27 @@
           "kind": "go",
           "package": "./internal/gateway",
           "file": "apps/backend/internal/gateway/account_handlers_test.go",
+          "level": "unit"
+        }
+      ]
+    },
+    {
+      "id": "go:apps/backend/internal/gateway/plugin_scene_validation.go",
+      "kind": "go",
+      "path": "apps/backend/internal/gateway/plugin_scene_validation.go",
+      "state": "covered",
+      "owner": "apps/backend/internal/gateway/plugin_scene_validation_test.go",
+      "evidence": [
+        {
+          "kind": "go",
+          "file": "apps/backend/internal/gateway/apg_business_test.go",
+          "level": "unit",
+          "package": "./internal/gateway"
+        },
+        {
+          "kind": "go",
+          "file": "apps/backend/internal/gateway/plugin_scene_validation_test.go",
+          "package": "./internal/gateway",
           "level": "unit"
         }
       ]
@@ -2247,6 +2305,21 @@
       ]
     },
     {
+      "id": "go:apps/backend/internal/room/page_history.go",
+      "kind": "go",
+      "path": "apps/backend/internal/room/page_history.go",
+      "state": "covered",
+      "owner": "apps/backend/internal/room/page_history_test.go",
+      "evidence": [
+        {
+          "kind": "go",
+          "package": "./internal/room",
+          "file": "apps/backend/internal/room/page_history_test.go",
+          "level": "unit"
+        }
+      ]
+    },
+    {
       "id": "go:apps/backend/internal/room/persistence.go",
       "kind": "go",
       "path": "apps/backend/internal/room/persistence.go",
@@ -2288,6 +2361,21 @@
           "package": "./internal/room",
           "file": "apps/backend/internal/room/registry_test.go",
           "level": "unit"
+        }
+      ]
+    },
+    {
+      "id": "go:apps/backend/internal/room/scene_batch.go",
+      "kind": "go",
+      "path": "apps/backend/internal/room/scene_batch.go",
+      "state": "covered",
+      "owner": "apps/backend/internal/room/scene_batch_test.go",
+      "evidence": [
+        {
+          "kind": "go",
+          "file": "apps/backend/internal/room/scene_batch_test.go",
+          "level": "unit",
+          "package": "./internal/room"
         }
       ]
     },
@@ -2545,6 +2633,21 @@
       ]
     },
     {
+      "id": "go:apps/backend/internal/storage/scene_batches.go",
+      "kind": "go",
+      "path": "apps/backend/internal/storage/scene_batches.go",
+      "state": "covered",
+      "owner": "apps/backend/internal/storage/scene_batches_test.go",
+      "evidence": [
+        {
+          "kind": "go",
+          "file": "apps/backend/internal/storage/scene_batches_test.go",
+          "level": "unit",
+          "package": "./internal/storage"
+        }
+      ]
+    },
+    {
       "id": "go:apps/backend/internal/storage/server_state.go",
       "kind": "go",
       "path": "apps/backend/internal/storage/server_state.go",
@@ -2755,5 +2858,7 @@
         }
       ]
     }
-  ]
+  ],
+  "schemaVersion": 2,
+  "scope": "Every managed frontend, backend Go, and shared source module must be bound to executable test evidence or explicitly excluded with a reason and alternative verification."
 }

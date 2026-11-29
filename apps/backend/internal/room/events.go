@@ -18,6 +18,8 @@ func (a *Actor) handleClientEvent(msg clientEventMessage) {
 		return
 	}
 	switch msg.Type {
+	case "scene-batch":
+		a.handleSceneBatch(client, msg.Data)
 	case "push-cmd", "cmd-start":
 		a.handleCommandCreate(client, msg)
 	case "cmd-update":
@@ -40,6 +42,8 @@ func (a *Actor) handleClientEvent(msg clientEventMessage) {
 		sendOutbound(client.Send, Outbound{JSON: Envelope{Type: "get-member-list", Data: map[string]any{"memberList": a.state.OnlineMembers()}}})
 	case "load-page-history":
 		a.loadPageHistory(client, msg.Data)
+	case "page-history-ack", "page-history-cancel":
+		a.controlPageHistory(client, msg.Type, msg.Data)
 	}
 }
 

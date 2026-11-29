@@ -7,6 +7,7 @@ export type ExternalCaseDefinition = {
 };
 
 export const EXTERNAL_CASES = {
+	historyBackfill: { id: "history-backfill-responsive", capability: "cleared history backfill alongside live editing", oracle: "all hidden records arrive while live edits remain consistent with a fresh replay; external scheduling evidence is retained", ciRequired: false },
 	harnessHealth: {
 		id: "harness-health",
 		capability: "public websocket delivery to a rendered canvas",
@@ -132,6 +133,7 @@ export const CI_REQUIRED_EXTERNAL_CASE_IDS = Object.values(EXTERNAL_CASES)
  */
 export const CORRECTNESS_FULL_EXTERNAL_CASE_IDS = [
 	...CI_REQUIRED_EXTERNAL_CASE_IDS,
+	EXTERNAL_CASES.historyBackfill.id,
 	EXTERNAL_CASES.undoRedoConvergence.id,
 	EXTERNAL_CASES.lateJoinerUndoConsistency.id,
 ];

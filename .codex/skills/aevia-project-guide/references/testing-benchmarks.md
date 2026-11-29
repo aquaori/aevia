@@ -301,3 +301,7 @@ To inspect a report, pass the exact manifest path:
 ```powershell
 npm run test:report -- --manifest=tests/reports/summary/runs/<uuid>/run-manifest.json
 ```
+
+## Backfill and concurrency evidence
+
+External `history-backfill-responsive` overlaps cleared-history transfer and live editing, compares fresh replay and retains external scheduling observations. Concurrency boundary metrics separate send callbacks, durable ACKs, received operations, first pixels and convergence; `dispatchMs` from older reports is not comparable. Fixed-per-client and fixed-total workloads differ. Failed independent managed steps do not suppress unrelated suites; prerequisite skips remain visible.

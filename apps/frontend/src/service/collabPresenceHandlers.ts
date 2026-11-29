@@ -66,7 +66,8 @@ export const createCollabPresenceHandlers = (options: CollabMessageDispatcherOpt
 		options.onlineCount.value = msg.data.onlineCount;
 		if (msg.data.userId !== options.userId.value) {
 			const action = msg.data.type === "join" ? "加入了房间" : "离开了房间";
-			toast.info(`${msg.data.userName} ${action}`);
+			// A burst of joins/leaves updates one notice instead of mounting N toasts.
+			toast.info(`${msg.data.userName} ${action}`, { id: "room-presence" });
 		}
 
 		const { userId: changedUserId, userName: changedUserName, type } = msg.data;

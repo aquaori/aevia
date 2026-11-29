@@ -1,6 +1,6 @@
-import { SCENE_SCHEMA_VERSION, validateSceneOperation, type Command, type SceneOperationEnvelopeV2, type ShapeKind } from "@collaborative-whiteboard/shared";
+import { SCENE_SCHEMA_VERSION, validateSceneOperation, type Command, type SceneOperationEnvelopeV2, type ShapeKind, type SceneElementDescriptor } from "@collaborative-whiteboard/shared";
 
-export interface ApgSceneContext { actorId: string; roomId: string; pageId: number; allocateId(): string; nextLamport(): number }
+export interface ApgSceneContext { pluginId?: string; packageDigest?: string; actorId: string; roomId: string; pageId: number; allocateId(): string; nextLamport(): number }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
 const point = (v: unknown): v is {x: number; y: number} => record(v) && Object.keys(v).length === 2 && num(v.x, 0, 1) && num(v.y, 0, 1);
@@ -74,36 +74,60 @@ const shapeBox = (shape: ValidShape) => {
 
 /** Compile 1..8 validated elements. Guest controls only geometry, text and style: identity,
  * clock, page, history group and descriptor shape stay host-side. */
+function pluginDescriptor(request: Record<string, unknown>, ctx: ApgSceneContext, elementId: string): SceneElementDescriptor {
+  if (!ctx.pluginId || !ctx.packageDigest || !/^[0-9a-f]{64}$/.test(ctx.packageDigest)) throw new Error("APG package identity unavailable");
+  if (request.kind === "image.create") {
+    if (Object.keys(request).some(key => !["kind","box","assetPath","contentHash","mime","width","height"].includes(key))) throw new Error("APG invalid image request");
+    const box = request.box;
+    if (!record(box) || !num(box.x,0,1) || !num(box.y,0,1) || !num(box.width,0.001,1) || !num(box.height,0.001,1) || box.x+box.width>1.0001 || box.y+box.height>1.0001 ||
+        typeof request.assetPath !== "string" || !/^assets\/[A-Za-z0-9_./-]+\.(png|jpg|jpeg|webp)$/.test(request.assetPath) || request.assetPath.includes("..") ||
+        typeof request.contentHash !== "string" || !/^[0-9a-f]{64}$/.test(request.contentHash) || !["image/png","image/jpeg","image/webp"].includes(String(request.mime)) ||
+        !num(request.width,1,4096) || !Number.isInteger(request.width) || !num(request.height,1,4096) || !Number.isInteger(request.height)) throw new Error("APG invalid image request");
+    return { elementKind:"image", recipeId:"image", toolId:"image", style:{color:"#000000",size:1},
+      box:{minX:box.x,minY:box.y,maxX:box.x+box.width,maxY:box.y+box.height,width:box.width,height:box.height},
+      asset:{kind:"apg-image",pluginId:ctx.pluginId,packageDigest:ctx.packageDigest,path:request.assetPath,contentHash:request.contentHash,
+        mime:request.mime as "image/png"|"image/jpeg"|"image/webp",width:request.width,height:request.height} };
+  }
+  if (Object.keys(request).some(key => !["kind","componentType","schemaVersion","data","fallback","elementId"].includes(key)) ||
+      typeof request.componentType !== "string" || !/^[A-Za-z0-9_:-]{1,256}$/.test(request.componentType) || !num(request.schemaVersion,1,1000) || !Number.isInteger(request.schemaVersion) ||
+      new TextEncoder().encode(JSON.stringify(request.data ?? null)).length>16384 || !Array.isArray(request.fallback) || request.fallback.length<1 || request.fallback.length>8 ||
+      request.fallback.some(value => !record(value) || !["shape.create","text.create","sticky.create","image.create"].includes(String(value.kind)))) throw new Error("APG invalid component request");
+  const fallback = compileApgSceneMutations(request.fallback,ctx).map(command => {
+    if (command.sceneOperation?.kind !== "element.create") throw new Error("APG invalid component fallback");
+    return command.sceneOperation.payload.descriptor;
+  });
+  const bounds = fallback.map(descriptor=>descriptor.box!);
+  const minX=Math.min(...bounds.map(box=>box.minX)), minY=Math.min(...bounds.map(box=>box.minY));
+  const maxX=Math.max(...bounds.map(box=>box.maxX)), maxY=Math.max(...bounds.map(box=>box.maxY));
+  return {elementKind:"component",recipeId:"component",toolId:"component",style:{color:"#000000",size:1},box:{minX,minY,maxX,maxY,width:maxX-minX,height:maxY-minY},
+    component:{componentId:elementId,componentType:request.componentType,schemaVersion:request.schemaVersion,pluginId:ctx.pluginId,packageDigest:ctx.packageDigest,data:request.data ?? null,fallback}};
+}
+
 export function compileApgSceneMutations(request: unknown, ctx: ApgSceneContext): Partial<Command>[] {
   const requests = Array.isArray(request) ? request : [request];
   if (requests.length < 1 || requests.length > MAX_APG_SHAPE_BUNDLE) throw new Error("APG invalid native shape bundle");
-  const parsed = requests.map(parseRequest);
+  type Parsed = ValidShape | ValidText | {kind:"plugin"; request:Record<string,unknown>};
+  const parsed: Parsed[] = requests.map(value => record(value) && ["image.create","component.create","component.replace"].includes(String(value.kind)) ? {kind:"plugin",request:value} : parseRequest(value));
   if (!ctx.actorId || !ctx.roomId || !Number.isSafeInteger(ctx.pageId) || ctx.pageId < 0) throw new Error("APG invalid host context");
   const ids = parsed.map(() => ctx.allocateId());
   const historyGroupId = ids[0]!;
-  return parsed.map((item, index) => {
-    const id = ids[index]!;
-    const lamport = ctx.nextLamport();
-    const box = item.kind === "shape" ? shapeBox(item) : { minX: item.box.x, minY: item.box.y, maxX: item.box.x + item.box.width, maxY: item.box.y + item.box.height, width: item.box.width, height: item.box.height };
-    const descriptor = item.kind === "shape" ? {
-      elementKind: "shape" as const, recipeId: "shape" as const, toolId: item.shape, shapeKind: item.shape,
-      shapeStart: item.start, shapeEnd: item.end, box,
-      style: { color: item.color, size: item.size, strokePattern: "solid" as const,
-        ...(item.opacity !== undefined ? { opacity: item.opacity } : {}),
-        ...(item.fillColor !== undefined ? { fillColor: item.fillColor } : {}) },
-    } : {
-      elementKind: item.elementKind, recipeId: "glyph" as const, toolId: item.elementKind, box,
-      text: item.text,
-      style: { color: item.color, size: 2, strokePattern: "solid" as const, fontSize: item.fontSize,
-        ...(item.fillColor !== undefined ? { fillColor: item.fillColor } : {}) },
-    };
-    const op: SceneOperationEnvelopeV2 = {
-      schemaVersion: SCENE_SCHEMA_VERSION, kind: "element.create", opId: id, elementId: id, historyGroupId,
-      actorId: ctx.actorId, roomId: ctx.roomId, pageId: ctx.pageId, lamport,
-      payload: { isComplete: true, descriptor }
-    };
+  return parsed.map((item,index) => {
+    const id=ids[index]!;
+    const replacement = item.kind==="plugin" && item.request.kind==="component.replace";
+    const elementId = replacement ? String(item.request.elementId ?? "") : id;
+    if (!/^[A-Za-z0-9_:-]{1,256}$/.test(elementId)) throw new Error("APG invalid component identity");
+    const descriptor: SceneElementDescriptor = item.kind==="plugin" ? pluginDescriptor(item.request,ctx,elementId) : item.kind==="shape" ? {
+      elementKind:"shape",recipeId:"shape",toolId:item.shape,shapeKind:item.shape,shapeStart:item.start,shapeEnd:item.end,box:shapeBox(item),
+      style:{color:item.color,size:item.size,strokePattern:"solid",...(item.opacity!==undefined?{opacity:item.opacity}:{}),...(item.fillColor!==undefined?{fillColor:item.fillColor}:{})}
+    } : {elementKind:item.elementKind,recipeId:"glyph",toolId:item.elementKind,
+      box:{minX:item.box.x,minY:item.box.y,maxX:item.box.x+item.box.width,maxY:item.box.y+item.box.height,width:item.box.width,height:item.box.height},text:item.text,
+      style:{color:item.color,size:2,strokePattern:"solid",fontSize:item.fontSize,...(item.fillColor!==undefined?{fillColor:item.fillColor}:{})}};
+    const lamport=ctx.nextLamport();
+    const base = {schemaVersion:SCENE_SCHEMA_VERSION,opId:id,elementId,historyGroupId,actorId:ctx.actorId,roomId:ctx.roomId,pageId:ctx.pageId,lamport};
+    const op: SceneOperationEnvelopeV2 = replacement ? {...base,kind:"component.replace",payload:{descriptor}} : {...base,kind:"element.create",payload:{descriptor,isComplete:true}};
     if (!validateSceneOperation(op).ok) throw new Error("APG native operation rejected");
-    return { id, type: "scene-op", color: item.color, size: item.kind === "shape" ? item.size : 2, userId: ctx.actorId, roomId: ctx.roomId, pageId: ctx.pageId, timestamp: Date.now(), isDeleted: false, box, lamport, schemaVersion: SCENE_SCHEMA_VERSION, sceneOperation: op };
+    return {id,type:"scene-op",color:descriptor.style.color,size:descriptor.style.size,userId:ctx.actorId,roomId:ctx.roomId,pageId:ctx.pageId,
+      timestamp:Date.now(),isDeleted:false,box:descriptor.box,lamport,schemaVersion:SCENE_SCHEMA_VERSION,sceneOperation:op};
   });
 }
 

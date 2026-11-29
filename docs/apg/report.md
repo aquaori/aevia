@@ -62,7 +62,7 @@ Single-unit and Go results quoted above are from the current tree, not from olde
 | APG-03 | Backend plugin management | Partially verified (no 256-plugin or many-room polling cost measurement; no frontend 409 retry UX by design) |
 | APG-04 | Editor extension points | Partially verified (no dynamic toolbar section / context menu / pointer-gesture contribution) |
 | APG-05 | SDK and sandbox runtime | Partially verified (no event subscription or cancellation API; synchronous handlers; mock host is not a sandbox) |
-| APG-06 | Collaboration compatibility | Partially verified (no image assets, no generic semantic components, no server-side multi-op transaction) |
+| APG-06 | Collaboration compatibility | Partially verified (scene extensions implemented; see future-work.md for validation limits) |
 | APG-07 | Official plugin migration | Partially verified (declarative presets are new, not migrated native tools) |
 | APG-08 | Test and developer toolchain | Partially verified (no dedicated APG performance case; `apg init` only, no watch/dev server) |
 
@@ -109,19 +109,9 @@ Single-unit and Go results quoted above are from the current tree, not from olde
 
 ## Remaining gaps
 
-Each of the three unimplemented capabilities has a file-level design note in
-[future-work.md](future-work.md): the exact functions and protocol layers it must change, the
-invariants it must preserve, and the tests that must exist before it can be called done., with impact
+The previously deferred image, component and atomic batch capabilities now have implementations.
+See [future-work.md](future-work.md) for the current contract and evidence boundaries.
 
-- **Image assets** — plugin assets are JSON consumed by guest code; there is no image pipeline
-  (no `drawImage` path in the bitmap atom, no async load/cache, no worker or prefix-cache
-  integration, no persisted asset reference in scene operations). A plugin therefore cannot
-  place a bitmap on the canvas that peers render without the plugin installed. Closing this
-  touches scene types, backend validation, `SceneCore`, Render IR and both render paths.
-- **Generic semantic scene components** — no component type/schema/version, no missing-plugin
-  fallback beyond "the native shapes are already in the scene".
-- **Server-side multi-op transaction** — a bundle is one history group (undo-level
-  atomicity), not one server commit; the WS protocol has no batch op type.
 - Smaller, already documented: the 256-plugin catalog is now Go-tested at the limit (256
   packages load, the 257th is rejected) but its request latency is still unmeasured, and larger
   scenes remain enforced-in-code only (the 8-worker cap now has a unit test, and a 20 s fuzz run of
@@ -141,5 +131,7 @@ invariants it must preserve, and the tests that must exist before it can be call
 - Any throughput, memory or speedup figure beyond the measured tables in `performance.md`.
 - That the sandbox is a formally audited security boundary; it is a QuickJS guest in a worker
   with no DOM/network/host globals, exercised against a set of probes.
-- That plugin output is atomic at the server, or that images/generic components work.
+- That local scene-extension checks establish the hosted Linux/browser matrix or performance acceptance.
 - That the branch was merged, pushed, or that CI matrices beyond the recorded local runs exist.
+
+Current scene extensions, history and concurrency verification are summarized in [the stability implementation report](../stability-implementation.md). Earlier run tables above are historical evidence, not the final integrated source identity.

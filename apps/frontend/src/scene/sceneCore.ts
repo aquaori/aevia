@@ -507,7 +507,7 @@ export class SceneCore implements SceneCorePort {
 	}
 
 	*applyOperationSteps(operation: SceneOperationEnvelopeV2): Generator<void, string[]> {
-		if (operation.kind === "element.create" && operation.payload.descriptor.asset && !resolveStickerAsset(operation.payload.descriptor.asset.key, operation.payload.descriptor.asset.version)) {
+		if (operation.kind === "element.create" && operation.payload.descriptor.asset && "key" in operation.payload.descriptor.asset && !resolveStickerAsset(operation.payload.descriptor.asset.key, operation.payload.descriptor.asset.version)) {
 			this.needsResync = true;
 			return [] as string[];
 		}
@@ -880,6 +880,7 @@ export class SceneCore implements SceneCorePort {
 			const id = `${atom.elementId.length}:${atom.elementId}${atom.atomId}`;
 			yield {
 				id, handle: { id, generation: atom.generation ?? 0, epoch: this.atomEpoch }, atom,
+				...(element.descriptor.component ? { component: element.descriptor.component } : {}),
 				matrix: element.matrix, erasedIntervals: element.erasedIntervals.get(atom.atomId) ?? [], eraseMasks: element.eraseMasks,
 				opacity: element.descriptor.style.opacity,
 			};
@@ -1133,6 +1134,9 @@ export class SceneCore implements SceneCorePort {
 
 	private *applyOperationToElement(operation: SceneOperationEnvelopeV2, elementId: string): Generator<void> {
 		switch (operation.kind) {
+			case "component.replace":
+				if (operation.elementId === elementId) yield* this.replaceComponent(operation);
+				break;
 			case "element.create":
 				if (operation.elementId === elementId) yield* this.applyCreate(elementId, operation.pageId, operation.payload, sceneOperationOrderKey(operation));
 				break;
@@ -1175,6 +1179,9 @@ export class SceneCore implements SceneCorePort {
 	private *applyOperationIncremental(operation: SceneOperationEnvelopeV2): Generator<void> {
 		if (!this.isOperationEnabled(operation)) return;
 		switch (operation.kind) {
+			case "component.replace":
+				yield* this.replaceComponent(operation);
+				break;
 			case "element.create":
 				yield* this.applyCreate(operation.elementId, operation.pageId, operation.payload, sceneOperationOrderKey(operation));
 				break;
@@ -1215,6 +1222,22 @@ export class SceneCore implements SceneCorePort {
 		}
 	}
 
+	private *replaceComponent(operation: Extract<SceneOperationEnvelopeV2, { kind: "component.replace" }>): Generator<void> {
+		const previous = this.elements.get(operation.elementId);
+		if (!previous?.descriptor.component || operation.payload.descriptor.elementKind !== "component") return;
+		this.onPrefixMayInvalidate(previous.createOrder);
+		this.elementBoundsCache.delete(previous.id);
+		this.staleAtomCount += previous.atomRefs.length;
+		if (this.isElementBaseVisible(previous)) this.visibleAtomCount -= previous.atomRefs.length;
+		this.revisionSeed.set(previous.id, previous.revision + 1);
+		this.elements.delete(previous.id);
+		yield* this.applyCreate(previous.id, operation.pageId, { descriptor: operation.payload.descriptor, isComplete: true }, previous.createOrder);
+		const next = this.elements.get(previous.id)!;
+		next.deleted = previous.deleted;
+		if (next.deleted && this.isElementBaseVisible({ ...next, deleted: false })) this.visibleAtomCount -= next.atomRefs.length;
+		this.applyElementMatrix(previous.id, previous.matrix);
+	}
+
 	private *applyCreate(elementId: string, pageId: number, payload: ElementCreatePayload, order: RenderOrderKey): Generator<void> {
 		this.quarantinedMissingElements.delete(elementId);
 		const hydrated = this.elements.get(elementId);
@@ -1242,6 +1265,29 @@ export class SceneCore implements SceneCorePort {
 		}
 		if (hydrated) return;
 		const element = this.createElement(elementId, pageId, payload.descriptor, order);
+		if (payload.descriptor.elementKind === "image" && payload.descriptor.asset && "kind" in payload.descriptor.asset) {
+			const box = payload.descriptor.box ?? EMPTY_BOX;
+			this.storeAtom(element, { atomId: `${elementId}:image:0`, elementId, elementRevision: element.revision, pageId, order,
+				recipeId: "image", primitive: "image", toolId: payload.descriptor.toolId, style: payload.descriptor.style,
+				asset: payload.descriptor.asset, box: { ...box }, bounds: { ...box } } as Omit<import("./sceneTypes").ImageAtom, "ref">);
+			return;
+		}
+		if (payload.descriptor.elementKind === "component" && payload.descriptor.component) {
+			const projection = new SceneCore(this.measureText);
+			projection.pageId = pageId;
+			for (let part = 0; part < payload.descriptor.component.fallback.length; part++) {
+				const descriptor = payload.descriptor.component.fallback[part]!;
+				const first = projection.atoms.length;
+				yield* projection.applyCreate(`${elementId}:part:${part}`, pageId, { descriptor, isComplete: true }, order);
+				for (let index = first; index < projection.atoms.length; index++) {
+					const atom = projection.atoms[index]!;
+					this.storeAtom(element, { ...atom, atomId: `${elementId}:part:${part}:${index-first}`, elementId,
+						elementRevision: element.revision, order: { ...atom.order, sourceIndex: part * 10000 + atom.order.sourceIndex } });
+					if (index % 128 === 127) yield;
+				}
+			}
+			return;
+		}
 		if (payload.descriptor.elementKind === "path") {
 			for (let sourceIndex = 0; sourceIndex < (payload.points?.length ?? 0); sourceIndex += 1) {
 				const point = payload.points![sourceIndex]!;
@@ -1341,7 +1387,7 @@ export class SceneCore implements SceneCorePort {
 		const atom: Omit<BitmapAtom, "ref"> = {
 			atomId: `${element.id}:bitmap:0`, elementId: element.id, elementRevision: element.revision, pageId: element.pageId,
 			order, recipeId: "bitmap", primitive: "bitmap", toolId: element.descriptor.toolId, style: element.descriptor.style,
-			bounds: { ...box }, box: { ...box }, value: element.descriptor.asset ? resolveStickerAsset(element.descriptor.asset.key, element.descriptor.asset.version)?.value ?? "✨" : element.descriptor.sticker ?? "✨",
+			bounds: { ...box }, box: { ...box }, value: element.descriptor.asset && "key" in element.descriptor.asset ? resolveStickerAsset(element.descriptor.asset.key, element.descriptor.asset.version)?.value ?? "✨" : element.descriptor.sticker ?? "✨",
 		};
 		this.storeAtom(element, atom);
 	}

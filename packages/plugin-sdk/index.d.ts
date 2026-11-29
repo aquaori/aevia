@@ -22,11 +22,29 @@ export interface TextRequest {
   fontSize?: number;
   fillColor?: string;
 }
-export type MutateRequest = ShapeRequest | TextRequest;
+export interface ImageRequest {
+  kind: "image.create";
+  box: { x: number; y: number; width: number; height: number };
+  assetPath: string;
+  contentHash: string;
+  mime: "image/png" | "image/jpeg" | "image/webp";
+  width: number;
+  height: number;
+}
+export interface ComponentRequest {
+  kind: "component.create" | "component.replace";
+  /** Required for replace; supplied from readScene, never a newly forged host identity. */
+  elementId?: string;
+  componentType: string;
+  schemaVersion: number;
+  data: Json;
+  fallback: (ShapeRequest | TextRequest | ImageRequest)[];
+}
+export type MutateRequest = ShapeRequest | TextRequest | ImageRequest | ComponentRequest;
 export interface SceneSnapshot {
   revision: number;
   truncated: boolean;
-  items: { elementId: string; primitive: string; bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number } }[];
+  items: { elementId: string; primitive: string; bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number }; component?: { componentId: string; componentType: string; schemaVersion: number; pluginId: string; packageDigest: string; data: Json } }[];
 }
 export interface SharedState {
   revision: number;
@@ -45,7 +63,7 @@ export type ApgApiVersion = 1;
 export type ApgManifestVersion = 1 | 2;
 export type ApgScope = "system" | "user";
 /** `scene.write` and `storage.shared` are refused for `user` scope. */
-export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "storage.shared";
+export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "ui.download" | "storage.shared";
 export type ApgBrushBase = "pen" | "pencil" | "highlighter";
 
 export interface ApgCommandContribution {

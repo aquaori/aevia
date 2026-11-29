@@ -14,10 +14,11 @@ export interface ApgSceneBounds {
 export interface ApgSceneSnapshot {
 	revision: number;
 	truncated: boolean;
-	items: { elementId: string; primitive: string; bounds: ApgSceneBounds }[];
+	items: { elementId: string; primitive: string; bounds: ApgSceneBounds; component?: Omit<import("@collaborative-whiteboard/shared").SceneComponent, "fallback"> }[];
 }
 
 type RenderItemLike = {
+	component?: import("@collaborative-whiteboard/shared").SceneComponent;
 	atom?: { elementId?: unknown; primitive?: unknown; bounds?: unknown };
 };
 
@@ -42,17 +43,28 @@ const readBounds = (value: unknown): ApgSceneBounds | null => {
 export const buildApgSceneSnapshot = (frame: RenderFrameLike | null | undefined): ApgSceneSnapshot | null => {
 	if (!frame || !Array.isArray(frame.items)) return null;
 	const items: ApgSceneSnapshot["items"] = [];
+	const componentIds = new Set<string>();
+	let componentBytes = 0;
+	let metadataTruncated = false;
 	for (const item of frame.items) {
 		const atom = item?.atom;
 		if (!atom || typeof atom.elementId !== "string" || typeof atom.primitive !== "string") continue;
 		const bounds = readBounds(atom.bounds);
 		if (!bounds) continue;
-		items.push({ elementId: atom.elementId, primitive: atom.primitive, bounds });
+		let component: ApgSceneSnapshot["items"][number]["component"];
+		if (item.component && !componentIds.has(atom.elementId)) {
+			const { componentId, componentType, schemaVersion, pluginId, packageDigest, data } = item.component;
+			const detached = { componentId, componentType, schemaVersion, pluginId, packageDigest, data };
+			const bytes = new TextEncoder().encode(JSON.stringify(detached)).length;
+			if (componentBytes + bytes <= 32 * 1024) { component = structuredClone(detached); componentBytes += bytes; } else { metadataTruncated = true; }
+			componentIds.add(atom.elementId);
+		}
+		items.push({ elementId: atom.elementId, primitive: atom.primitive, bounds, ...(component ? { component } : {}) });
 		if (items.length === APG_SCENE_SNAPSHOT_LIMIT) break;
 	}
 	return {
 		revision: isFiniteNumber(frame.revision) ? frame.revision : 0,
-		truncated: frame.items.length > APG_SCENE_SNAPSHOT_LIMIT,
+		truncated: metadataTruncated || frame.items.length > APG_SCENE_SNAPSHOT_LIMIT,
 		items,
 	};
 };

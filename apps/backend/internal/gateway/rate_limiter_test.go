@@ -178,3 +178,23 @@ func TestIsRealtimeEventClassification(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryCreditBudgetIsIndependentOfEdits(t *testing.T) {
+	limiter := newWSEventLimiter(config.Config{WSReliablePerSecond: 1, WSReliableBurst: 1, WSRealtimePerSecond: 1, WSRealtimeBurst: 1})
+	for i := 0; i < 1000; i++ {
+		if !limiter.Allow("page-history-ack") {
+			t.Fatalf("history exhausted edit budget at credit %d", i)
+		}
+	}
+	if !limiter.Allow("page-history-cancel") || !limiter.Allow("push-cmd") {
+		t.Fatal("history credit starved cancellation or live editing")
+	}
+	if limiter.Allow("push-cmd") {
+		t.Fatal("edit limit was bypassed")
+	}
+	limiter.history.tokens = 0
+	limiter.history.last = time.Now().Add(time.Hour)
+	if limiter.Allow("page-history-ack") {
+		t.Fatal("history control flood was not bounded")
+	}
+}

@@ -48,7 +48,7 @@ export const createApgMockHost = (options: ApgMockHostOptions = {}): ApgMockHost
 	let activateHandler: (() => void) | undefined;
 	let deactivateHandler: (() => void) | undefined;
 	const previews: string[] = [];
-	const mutations: ShapeRequest[] = [];
+	const mutations: MutateRequest[] = [];
 	const writes: Json[] = [];
 	const downloads: { name: string; mime: string; text: string }[] = [];
 	let call: ApgMockCall | null = null;
@@ -97,7 +97,7 @@ export const createApgMockHost = (options: ApgMockHostOptions = {}): ApgMockHost
 				const bundle = Array.isArray(request) ? request : [request];
 				if (bundle.length === 0 || bundle.length > 8) throw new Error("APG mock: mutate expects 1..8 shapes");
 				for (const shape of bundle) {
-					if (!isRecord(shape) || (shape.kind !== "shape.create" && shape.kind !== "text.create" && shape.kind !== "sticky.create")) throw new Error("APG mock: invalid native element request");
+					if (!isRecord(shape) || !["shape.create","text.create","sticky.create","image.create","component.create","component.replace"].includes(String(shape.kind))) throw new Error("APG mock: invalid native element request");
 					mutations.push(shape as unknown as MutateRequest);
 				}
 			},

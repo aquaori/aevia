@@ -49,6 +49,16 @@ const makeTransport = (confirmInitScene: () => Promise<boolean>, recoverRenderer
 });
 
 describe("snapshot recovery cursor", () => {
+ it("restores an entire pending batch and clears the one durable pending record after ACK", async () => {
+  vi.stubGlobal("WebSocket",FakeSocket);
+  pendingMock.set("batch-old",{batchId:"batch-old",commands:[{id:"one",type:"scene-op",pageId:0},{id:"two",type:"scene-op",pageId:0}]});
+  const transport=makeTransport(()=>Promise.resolve(true));await transport.connect();const connection=FakeSocket.instances[0]!;
+  connection.receive("init-meta",{snapshotVersion:42,capabilities:["scene-batch-v1"]});dispatcherState.onSnapshot(42);
+  await vi.waitFor(()=>expect(connection.sent.some(raw=>JSON.parse(raw).type==="scene-batch")).toBe(true));
+  const batch=connection.sent.map(raw=>JSON.parse(raw)).find(message=>message.type==="scene-batch");expect(batch.data.commands.map((command:{id:string})=>command.id)).toEqual(["one","two"]);
+  connection.receive("ack.accepted",{cmdId:"batch-old",opId:"batch-old"});await vi.waitFor(()=>expect(pendingMock.has("batch-old")).toBe(false));transport.disconnect();
+ });
+
 	afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); FakeSocket.instances = []; pendingMock.clear(); window.history.replaceState({}, "", "/"); vi.clearAllMocks(); });
 
 	it("checks the worker only after the active page snapshot completes", async () => {
@@ -97,7 +107,7 @@ describe("snapshot recovery cursor", () => {
 		connection.receive("page-history-chunk", { requestId: request.data.requestId, pageId: 0, commands: [{ id: "old", pageId: 0 }] });
 		expect(merge).not.toHaveBeenCalled();
 		connection.receive("page-history-complete", { requestId: request.data.requestId, pageId: 0 });
-		expect(merge).toHaveBeenCalledWith(expect.objectContaining({ commands: [expect.objectContaining({ id: "old" })] }));
+		await vi.waitFor(() => expect(merge).toHaveBeenCalledWith(expect.objectContaining({ commands: [expect.objectContaining({ id: "old" })] })));
 		expect(transport.isPageHistoryReady(0)).toBe(true);
 		expect(toastMock.success).toHaveBeenCalledWith(expect.stringContaining("历史已补齐（1 条）"));
 		transport.disconnect();
@@ -117,14 +127,38 @@ describe("snapshot recovery cursor", () => {
 		connection.receive("page-history-meta", { requestId: first.requestId, pageId: 0, snapshotVersion: 42, resumed: false });
 		connection.receive("page-history-chunk", { requestId: first.requestId, pageId: 0, cursor: "old-a", commands: [{ id: "old-a", pageId: 0 }] });
 		connection.receive("page-history-failed", { requestId: first.requestId, pageId: 0 });
-		vi.advanceTimersByTime(2000);
+		await vi.advanceTimersByTimeAsync(2100);
 		const second = JSON.parse(connection.sent[1]!).data;
 		expect(second).toMatchObject({ snapshotVersion: 42, cursor: "old-a" });
 		connection.receive("page-history-meta", { requestId: second.requestId, pageId: 0, snapshotVersion: 42, resumed: true });
 		connection.receive("page-history-chunk", { requestId: second.requestId, pageId: 0, cursor: "old-b", commands: [{ id: "old-b", pageId: 0 }] });
 		connection.receive("page-history-complete", { requestId: second.requestId, pageId: 0 });
+		await vi.runAllTimersAsync();
 		expect(merge).toHaveBeenCalledWith(expect.objectContaining({ commands: [expect.objectContaining({ id: "old-a" }), expect.objectContaining({ id: "old-b" })] }));
 		transport.disconnect();
+	});
+
+	it("grants history credit only after processing and ignores cancelled completion", async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("WebSocket", FakeSocket);
+		const merge = vi.fn();
+		const transport = makeTransport(() => Promise.resolve(true), undefined, merge);
+		await transport.connect();
+		const socket = FakeSocket.instances[0]!;
+		socket.receive("init-meta", { snapshotVersion: 9, capabilities: ["page-history-flow-v1"] });
+		dispatcherState.onSnapshot(9);
+		await vi.advanceTimersByTimeAsync(1);
+		const request = JSON.parse(socket.sent[0]!).data;
+		expect(request.flowControl).toBe("page-history-flow-v1");
+		socket.receive("page-history-meta", { requestId: request.requestId, pageId: 0, snapshotVersion: 9 });
+		socket.receive("page-history-chunk", { requestId: request.requestId, pageId: 0, chunkIndex: 0, cursor: "old", commands: [{ id: "old", pageId: 0 }] });
+		expect(socket.sent.filter(message => message.includes('"page-history-ack"'))).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(20);
+		expect(socket.sent.filter(message => message.includes('"page-history-ack"'))).toHaveLength(1);
+		socket.receive("page-history-complete", { requestId: request.requestId, pageId: 0 });
+		transport.disconnect();
+		await vi.advanceTimersByTimeAsync(20);
+		expect(merge).not.toHaveBeenCalled();
 	});
 
 	it("reconnects from a full snapshot and retries unconfirmed operations after renderer recovery", async () => {
@@ -252,7 +286,7 @@ describe("snapshot recovery cursor", () => {
 	it("resumes partial page-history across transport teardown using IndexedDB cursor (H08)", async () => {
 		vi.useFakeTimers();
 		vi.stubGlobal("WebSocket", FakeSocket);
-		const backing = new Map<string, unknown>();
+		const stores = new Map<string, Map<string, unknown>>();
 		const fakeDB = {
 			objectStoreNames: { contains: () => true },
 			createObjectStore: vi.fn(),
@@ -260,7 +294,13 @@ describe("snapshot recovery cursor", () => {
 				const tx: Record<string, unknown> = {
 					oncomplete: null,
 					onerror: null,
-					objectStore: () => ({
+					objectStore: (name: string) => {
+                        const backing = stores.get(name) ?? new Map<string, unknown>();
+                        stores.set(name, backing);
+                        const read = (result: unknown) => { const req: Record<string, unknown> = { result }; queueMicrotask(() => { (req.onsuccess as (() => void))?.(); }); return req; };
+                        return {
+                        getAll: () => read([...backing.values()]),
+                        getAllKeys: () => read([...backing.keys()]),
 						get: (key: string) => {
 							const req: Record<string, unknown> = { result: backing.get(key), onsuccess: null, onerror: null };
 							queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
@@ -268,13 +308,13 @@ describe("snapshot recovery cursor", () => {
 						},
 						put: (val: unknown, key: string) => {
 							backing.set(key, structuredClone(val));
-							queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
+							setTimeout(() => (tx.oncomplete as (() => void) | null)?.(), 0);
 						},
 						delete: (key: string) => {
 							backing.delete(key);
-							queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
+							setTimeout(() => (tx.oncomplete as (() => void) | null)?.(), 0);
 						},
-					}),
+					}; },
 				};
 				return tx;
 			},

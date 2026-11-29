@@ -154,6 +154,20 @@ CREATE TABLE IF NOT EXISTS server_state (
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS scene_batches (
+  room_id TEXT NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  room_seq INTEGER NOT NULL,
+  PRIMARY KEY(room_id,batch_id)
+);
+CREATE TABLE IF NOT EXISTS room_capabilities (
+  room_id TEXT NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE,
+  capability TEXT NOT NULL,
+  PRIMARY KEY(room_id,capability)
+);
+
 CREATE INDEX IF NOT EXISTS idx_commands_room_id_id ON commands(room_id, id);
 CREATE INDEX IF NOT EXISTS idx_commands_room_id_cmd_id ON commands(room_id, cmd_id);
 CREATE INDEX IF NOT EXISTS idx_commands_room_page ON commands(room_id, page_id);

@@ -6,6 +6,7 @@ import { CORRECTNESS_FULL_EXTERNAL_CASE_IDS, EXTERNAL_CASES } from "../catalog/e
 import type { LabResolveResult } from "./resolve-only";
 
 export type LabEvidenceStep = {
+	dependsOn?: string[];
 	id: string;
 	title: string;
 	description: string;

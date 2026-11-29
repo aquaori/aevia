@@ -33,6 +33,30 @@ describe("commandStore ordering", () => {
 		setActivePinia(createPinia());
 	});
 
+	it("publishes history atomically and retains live inserts received while yielding", async () => {
+		const store = useCommandStore();
+		store.replaceLoadedPageWindow([0], [makeCommand("current", 30000)]);
+		const publicIndex = store.commandMap;
+		const data = Array.from({ length: 25000 }, (_, index) => makeCommand(`old-${index}`, 25000-index));
+		const pending = store.mergePageHistory(0, data, new AbortController().signal);
+		expect(store.commandCount).toBe(1);
+		store.insertCommand(makeCommand("live", 30001));
+		expect(await pending).toBe(true);
+		expect(store.commandMap).toBe(publicIndex);
+		expect(publicIndex.size).toBe(25002);
+		expect(store.commands.at(-1)?.id).toBe("live");
+		expect(store.commands[0]?.lamport).toBe(1);
+	});
+
+	it("discards prepared history after the loaded window changes", async () => {
+		const store = useCommandStore();
+		store.replaceLoadedPageWindow([0], []);
+		const pending = store.mergePageHistory(0, [makeCommand("old", 1)], new AbortController().signal);
+		store.replaceLoadedPageWindow([1], [makeCommand("other", 2, 1)]);
+		expect(await pending).toBe(false);
+		expect([...store.commandMap.keys()]).toEqual(["other"]);
+	});
+
 	it("keeps commands ordered by lamport regardless of arrival order", () => {
 		const store = useCommandStore();
 		store.replaceLoadedPageWindow([0], []);

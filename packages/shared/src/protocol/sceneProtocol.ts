@@ -12,6 +12,8 @@ export const SUPPORTED_PRIMITIVE_RECIPES = new Set<PrimitiveRecipeId>([
 	"shape",
 	"glyph",
 	"bitmap",
+	"image",
+	"component",
 ]);
 
 export const compareRenderOrder = (left: RenderOrderKey, right: RenderOrderKey): number => {
