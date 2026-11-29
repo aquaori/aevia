@@ -1,5 +1,5 @@
 // File role: websocket transport for room collaboration, reconnection, and raw message intake.
-import { ref, type Ref } from "vue";
+import { ref, watch, type Ref } from "vue";
 import { toast } from "vue-sonner";
 import type { Command, EditorTool, FlatPoint, Point, RemoteCursor } from "@collaborative-whiteboard/shared";
 import { createCollabMessageDispatcher } from "./collabMessageDispatcher";
@@ -21,6 +21,7 @@ import { renewRoomSession as renewRoomSessionRequest, requestWebsocketTicket } f
 import { wsBaseUrl } from "../config/endpoints";
 import { PendingSceneStore } from "./pendingSceneStore";
 import { PageHistoryCache } from "./pageHistoryCache";
+import { yieldHistory } from "./historyScheduling";
 import { labEnabled, labMark } from "../instrumentation/labMarks";
 import {
 	LAB_MARK_WS_MESSAGE,
@@ -29,6 +30,8 @@ import {
 } from "../instrumentation/labMarkNames";
 
 type OutgoingPayload = Record<string, unknown> & {
+	commands?: Command[];
+	batchId?: string;
 	cmd?: Command;
 	cmdId?: string;
 	clientLoadedPageIds?: number[];
@@ -41,6 +44,7 @@ type OutgoingPayload = Record<string, unknown> & {
 };
 
 interface RoomCollabTransportOptions {
+	mergePageHistory?: (pageId: number, commands: Command[], signal: AbortSignal) => Promise<boolean>;
 	token: Ref<string>;
 	sessionExpiresAt: Ref<number | null>;
 	userId: Ref<string>;
@@ -82,6 +86,7 @@ interface RoomCollabTransportOptions {
 	renderSinglePointCommand?: (cmd: Command, source?: "local" | "remote") => void;
 	finishIncrementalCommand?: (cmd: Command) => void;
 	isOffscreenMainCanvas?: () => boolean;
+	batchSceneUpdates?: (apply: () => void) => void;
 	beginInitRenderStream?: (pageId?: number) => void;
 	appendInitRenderChunk?: (points: FlatPoint[]) => void;
 	appendInitRenderBinaryChunk?: (
@@ -120,6 +125,7 @@ interface RoomCollabTransportOptions {
 	notifyRemoteTextPatch?: (elementId: string) => void;
 	persistSessionAuth?: (payload: { sessionToken: string; expiresAt: number | null }) => void;
 	onRoomRoleChanged?: (role: string) => void;
+	onApgStateChanged?: (notice: unknown) => void;
 	onSessionExpired?: () => void;
 	onInitialSceneReady?: () => void;
 	recoverRenderer?: () => Promise<boolean>;
@@ -132,17 +138,31 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 	const socket = ref<WebSocket | null>(null);
 	const historyReadyPages = ref<Set<number>>(new Set());
 	let historyRequestSequence = 0;
+	let historyHydration: AbortController | undefined;
+	let historyFlow = false;
+	let stopHistoryWatch: (() => void) | undefined;
 	let pageHistoryCache: PageHistoryCache | null = null;
 	let pageHistoryCachePromise: Promise<void> | null = null;
 	const historyFragments = new Map<number, { commands: Command[]; cursor?: string; snapshotVersion?: number }>();
-	const historyRequests = new Map<string, { pageId: number; fragment: { commands: Command[]; cursor?: string; snapshotVersion?: number }; startedAt: number }>();
+	const historyRequests = new Map<string, { pageId: number; fragment: { commands: Command[]; cursor?: string; snapshotVersion?: number }; startedAt: number; controller: AbortController; pending: Promise<void>; nextChunk: number; cacheEnabled: boolean }>();
+	const cancelHistory = () => {
+		historyHydration?.abort();
+		historyHydration = undefined;
+		historyReadyPages.value = new Set();
+		for (const [requestId, request] of historyRequests) {
+			request.controller.abort();
+			if (historyFlow && socket.value?.readyState === WebSocket.OPEN) socket.value.send(JSON.stringify({ type: "page-history-cancel", data: { requestId } }));
+		}
+		historyRequests.clear();
+		historyFragments.clear();
+	};
 	const sendPageHistoryRequest = (connection: WebSocket, pageId: number, fragment: { commands: Command[]; cursor?: string; snapshotVersion?: number }) => {
 		if (connection.readyState !== WebSocket.OPEN || socket.value !== connection) return;
-		for (const [id, request] of historyRequests) if (request.pageId === pageId) historyRequests.delete(id);
+		cancelHistory();
 		const requestId = String(++historyRequestSequence);
 		historyFragments.set(pageId, fragment);
-		historyRequests.set(requestId, { pageId, fragment, startedAt: performance.now() });
-		connection.send(JSON.stringify({ type: "load-page-history", data: { requestId, pageId: statePageToProtocol(pageId), cursor: fragment.cursor, snapshotVersion: fragment.snapshotVersion } }));
+		historyRequests.set(requestId, { pageId, fragment, startedAt: performance.now(), controller: new AbortController(), pending: Promise.resolve(), nextChunk: 0, cacheEnabled: true });
+		connection.send(JSON.stringify({ type: "load-page-history", data: { requestId, pageId: statePageToProtocol(pageId), cursor: fragment.cursor, snapshotVersion: fragment.snapshotVersion, ...(historyFlow ? { flowControl: "page-history-flow-v1" } : {}) } }));
 	};
 	const requestPageHistory = (connection: WebSocket, pageId: number) => {
 		if (connection.readyState !== WebSocket.OPEN) return;
@@ -156,14 +176,19 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 			sendPageHistoryRequest(connection, pageId, { commands: [] });
 			return;
 		}
+		historyHydration?.abort();
+		const hydration = historyHydration = new AbortController();
+		const stillCurrent = () => !hydration.signal.aborted && socket.value === connection && options.currentPageId.value === pageId;
 		void (pageHistoryCachePromise ?? Promise.resolve()).then(async () => {
+			if (!stillCurrent()) return;
 			if (connection.readyState !== WebSocket.OPEN || socket.value !== connection) return;
-			const hydrated = historyFragments.get(pageId) ?? (pageHistoryCache ? await pageHistoryCache.load(pageId) : null);
+			const hydrated = historyFragments.get(pageId) ?? (pageHistoryCache ? await pageHistoryCache.load(pageId, hydration.signal) : null);
+			if (!stillCurrent()) return;
 			if (connection.readyState !== WebSocket.OPEN || socket.value !== connection) return;
 			sendPageHistoryRequest(
 				connection,
 				pageId,
-				hydrated ? { snapshotVersion: hydrated.snapshotVersion, cursor: hydrated.cursor, commands: [...hydrated.commands] } : { commands: [] }
+				hydrated ? { snapshotVersion: hydrated.snapshotVersion, cursor: hydrated.cursor, commands: hydrated.commands } : { commands: [] }
 			);
 		});
 	};
@@ -200,6 +225,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 	let rendererRecoveryInFlight = false;
 	let sceneAppendBinary = false;
 	let sceneTextBoxV1 = false;
+	let sceneBatchV1 = false;
 	const appliedSequences = new Set<number>();
 	const pendingSceneOperations = new Map<string, unknown>();
 	let pendingStore: PendingSceneStore | null = null;
@@ -220,7 +246,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 	const retryPendingSceneOperations = () => {
 		void pendingStoreTail.then(() => {
 			if (socket.value?.readyState !== WebSocket.OPEN) return;
-			for (const data of pendingSceneOperations.values()) socket.value.send(JSON.stringify({ type: "push-cmd", data }));
+			for (const data of pendingSceneOperations.values()) socket.value.send(JSON.stringify({ type: (data as OutgoingPayload).batchId ? "scene-batch" : "push-cmd", data }));
 		});
 	};
 	const advanceRoomSeq = () => {
@@ -676,6 +702,8 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 	};
 
 	const send = (type: string, data: unknown) => {
+		if (type === "scene-batch" && !sceneBatchV1) { toast.error("当前服务器不支持原子提交，请更新服务器。"); return false; }
+		if (type === "page-change") cancelHistory();
 		if (socket.value?.readyState !== WebSocket.OPEN) {
 			return false;
 		}
@@ -744,17 +772,21 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 			return true;
 		}
 
-		if (type === "push-cmd" && outgoing?.cmd?.type === "scene-op" && outgoing.cmd.id) {
-			const id = outgoing.cmd.id;
+		if ((type === "scene-batch" && outgoing?.batchId && outgoing.commands) || (type === "push-cmd" && outgoing?.cmd?.type === "scene-op" && outgoing.cmd.id)) {
+			const id = outgoing.batchId ?? outgoing.cmd!.id;
 			const operation = JSON.parse(JSON.stringify(outgoing)) as OutgoingPayload;
 			const connection = socket.value;
-			const binary = sceneAppendBinary && outgoing.cmd.sceneOperation?.kind === "element.append";
+			const binary = sceneAppendBinary && outgoing.cmd?.sceneOperation?.kind === "element.append";
 			pendingSceneOperations.set(id, operation);
 			void queuePendingStore(async () => { if (pendingStore) await pendingStore.put(id, operation); }).then(() => {
 				if (socket.value !== connection || connection?.readyState !== WebSocket.OPEN || !pendingSceneOperations.has(id)) return;
 				connection.send(binary ? encodeSceneAppendBinary(operation) : JSON.stringify({ type, data: operation }));
 			});
 			const localCmd = (data as OutgoingPayload)?.cmd;
+			for (const command of outgoing.commands ?? []) {
+				dispatcher.recordPageChangeLocalCommand(command);
+				if (snapshotPending) initLocalCommands.push(command);
+			}
 			if (localCmd) {
 				dispatcher.recordPageChangeLocalCommand(localCmd);
 				if (snapshotPending) initLocalCommands.push(localCmd);
@@ -764,6 +796,9 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 	};
 
 	const disconnect = () => {
+		cancelHistory();
+		stopHistoryWatch?.();
+		stopHistoryWatch = undefined;
 		rendererRecoveryGeneration += 1;
 		isIntentionalClose.value = true;
 		clearReconnectTimer();
@@ -774,6 +809,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 
 	let connectionPending = false;
 	const connect = async () => {
+		stopHistoryWatch ??= watch(options.currentPageId, () => { cancelHistory(); historyReadyPages.value = new Set(); }, { flush: "sync" });
 		if (connectionPending) return;
 		connectionPending = true;
 		try {
@@ -825,7 +861,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 			const wsUrl = `${wsBaseUrl}?pageId=${statePageToProtocol(options.currentPageId.value)}${
 				enableDeltaReplay && lastRoomSeq > 0 ? `&lastRoomSeq=${lastRoomSeq}` : ""
 			}`;
-			const connection = new WebSocket(wsUrl, [ticket]);
+			const connection = new WebSocket(`${wsUrl}&capabilities=scene-batch-v1,scene-image-v1,scene-component-v1`, [ticket]);
 			socket.value = connection;
 			connection.binaryType = "arraybuffer";
 
@@ -847,42 +883,68 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 							const requestId = String(msg.data?.requestId ?? "");
 							const request = historyRequests.get(requestId);
 							if (!request || request.pageId !== Number(msg.data?.pageId)) return;
-							if (msg.type === "page-history-meta") {
-								if (!msg.data?.resumed) {
-									request.fragment.commands = [];
-									request.fragment.cursor = undefined;
-									void pageHistoryCache?.delete(request.pageId);
-								}
-								request.fragment.snapshotVersion = Number(msg.data?.snapshotVersion);
-							} else if (msg.type === "page-history-chunk") {
-								if (Array.isArray(msg.data?.commands)) request.fragment.commands.push(...msg.data.commands.map(normalizeCommandFromProtocol));
-								if (typeof msg.data?.cursor === "string") request.fragment.cursor = msg.data.cursor;
-								if (typeof request.fragment.snapshotVersion === "number" && request.fragment.cursor) {
-									void pageHistoryCache?.save(request.pageId, {
-										snapshotVersion: request.fragment.snapshotVersion,
-										cursor: request.fragment.cursor,
-										commands: request.fragment.commands,
-									});
-								}
-							} else {
-								historyRequests.delete(requestId);
-								if (msg.type === "page-history-complete" && options.loadedPageIds.value.includes(request.pageId)) {
-									options.applyLoadedPageDelta({ loadedPageIds: options.loadedPageIds.value, loadPageIds: [request.pageId], unloadPageIds: [], commands: request.fragment.commands, preservePoints: true });
-									historyReadyPages.value = new Set([...historyReadyPages.value, request.pageId]);
-									void pageHistoryCache?.delete(request.pageId);
-									if (showHistoryToast) {
-										const now = performance.now();
-										toast.success(`第 ${request.pageId + 1} 页历史已补齐（${request.fragment.commands.length} 条），补载 ${(now - request.startedAt).toFixed(0)} ms，进入房间后 ${(now - roomStartedAt).toFixed(0)} ms`);
-									}
-									historyFragments.delete(request.pageId);
-								} else if (msg.type === "page-history-failed" && options.currentPageId.value === request.pageId) {
-									setTimeout(() => { if (socket.value === connection && options.currentPageId.value === request.pageId) requestPageHistory(connection, request.pageId); }, 2000);
-								}
-							}
+                            const signal = request.controller.signal;
+                            const active = () => !signal.aborted && socket.value === connection && historyRequests.get(requestId) === request && options.currentPageId.value === request.pageId;
+                            request.pending = request.pending.then(async () => {
+                                if (!active()) return;
+                                await yieldHistory(signal);
+                                if (!active()) return;
+                                if (msg.type === "page-history-meta") {
+                                    if (!msg.data?.resumed) {
+                                        request.fragment.commands = [];
+                                        request.fragment.cursor = undefined;
+                                        await pageHistoryCache?.delete(request.pageId);
+                                    }
+                                    request.fragment.snapshotVersion = Number(msg.data?.snapshotVersion);
+                                } else if (msg.type === "page-history-chunk") {
+                                    const chunkIndex = Number(msg.data?.chunkIndex);
+                                    if (historyFlow && chunkIndex !== request.nextChunk) {
+                                        if (chunkIndex < request.nextChunk) {
+                                            connection.send(JSON.stringify({ type: "page-history-ack", data: { requestId, chunkIndex } }));
+                                            return;
+                                        }
+                                        throw new Error("History chunk sequence gap");
+                                    }
+                                    const commands: Command[] = Array.isArray(msg.data?.commands) ? msg.data.commands.map(normalizeCommandFromProtocol) : [];
+                                    for (const command of commands) request.fragment.commands.push(command);
+                                    if (typeof msg.data?.cursor === "string") request.fragment.cursor = msg.data.cursor;
+                                    if (request.cacheEnabled && typeof request.fragment.snapshotVersion === "number" && request.fragment.cursor && pageHistoryCache) {
+                                        request.cacheEnabled = await pageHistoryCache.save(request.pageId, {
+                                            snapshotVersion: request.fragment.snapshotVersion, cursor: request.fragment.cursor, commands,
+                                        });
+                                    }
+                                    if (!active()) return;
+                                    request.nextChunk++;
+                                    if (historyFlow) connection.send(JSON.stringify({ type: "page-history-ack", data: { requestId, chunkIndex } }));
+                                } else if (msg.type === "page-history-complete") {
+                                    if (!options.loadedPageIds.value.includes(request.pageId)) return;
+                                    let applied = true;
+                                    if (options.mergePageHistory) applied = await options.mergePageHistory(request.pageId, request.fragment.commands, signal);
+                                    else options.applyLoadedPageDelta({ loadedPageIds: options.loadedPageIds.value, loadPageIds: [request.pageId], unloadPageIds: [], commands: request.fragment.commands, preservePoints: true });
+                                    if (!active()) return;
+                                    historyRequests.delete(requestId);
+                                    if (!applied) { historyFragments.delete(request.pageId); requestPageHistory(connection, request.pageId); return; }
+                                    historyReadyPages.value = new Set([...historyReadyPages.value, request.pageId]);
+                                    await pageHistoryCache?.delete(request.pageId);
+                                    if (historyFragments.get(request.pageId) !== request.fragment) return;
+                                    historyFragments.delete(request.pageId);
+                                    if (showHistoryToast) toast.success(`第 ${request.pageId + 1} 页历史已补齐（${request.fragment.commands.length} 条），补载 ${(performance.now() - request.startedAt).toFixed(0)} ms，进入房间后 ${(performance.now() - roomStartedAt).toFixed(0)} ms`);
+                                } else {
+                                    historyRequests.delete(requestId);
+                                    setTimeout(() => { if (socket.value === connection && options.currentPageId.value === request.pageId) requestPageHistory(connection, request.pageId); }, 2000);
+                                }
+                            }).catch(() => {
+                                if (!active()) return;
+                                cancelHistory();
+                                setTimeout(() => { if (socket.value === connection && options.currentPageId.value === request.pageId) requestPageHistory(connection, request.pageId); }, 2000);
+                            });
 							return;
 						}
                         if (msg.type === "init-meta" || msg.type === "delta-replay-meta") {
+                            cancelHistory();
+                            historyFlow = Array.isArray(msg.data?.capabilities) && msg.data.capabilities.includes("page-history-flow-v1");
                             sceneAppendBinary = import.meta.env.VITE_SCENE_APPEND_BINARY !== "0" && Array.isArray(msg.data?.capabilities) && msg.data.capabilities.includes("scene-append-v2-binary");
+							sceneBatchV1 = Array.isArray(msg.data?.capabilities) && msg.data.capabilities.includes("scene-batch-v1");
 							sceneTextBoxV1 = Array.isArray(msg.data?.capabilities) && msg.data.capabilities.includes("scene-text-box-v1");
                         }
 
@@ -895,7 +957,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 						if (msg.type === "init-meta" && typeof window !== "undefined") {
 							snapshotPending = true;
 							snapshotGeneration += 1;
-							initLocalCommands = Array.from(pendingSceneOperations.values(), (data) => (data as OutgoingPayload).cmd).filter((cmd): cmd is Command => Boolean(cmd)).map(normalizeCommandFromProtocol);
+							initLocalCommands = Array.from(pendingSceneOperations.values()).flatMap(data => (data as OutgoingPayload).commands ?? ((data as OutgoingPayload).cmd ? [(data as OutgoingPayload).cmd!] : [])).map(normalizeCommandFromProtocol);
 							lastRoomSeq = 0;
 							appliedSequences.clear();
 							(window as Window & { __aeviaInitStreamStartedAt?: number }).__aeviaInitStreamStartedAt =
@@ -919,6 +981,10 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 							applyServerPressurePolicy(msg.data);
 							return;
 						}
+							if (msg.type === "apg.state.changed") {
+								options.onApgStateChanged?.(msg.data);
+								return;
+							}
 						if (msg.type === "server.draining") {
 							handleServerDraining();
 							return;
@@ -944,6 +1010,12 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 							toast.info(msg.data.role === "owner" ? "你已成为房主" : msg.data.role === "viewer" ? "房主已将你设为只读者" : "房间角色已更新为编辑者");
 							return;
 						}
+						if (msg.type === "scene-batch" && Array.isArray(msg.data?.commands)) {
+							const apply = () => { for (const cmd of msg.data.commands) dispatcher.handleMessage({ type: "push-cmd", pushType: "normal", data: { ...msg.data, cmd } }); };
+							if (options.batchSceneUpdates) options.batchSceneUpdates(apply); else apply();
+							if (enableDeltaReplay) updateLastRoomSeq(msg.data);
+							return;
+						}
 						if (msg.type === "resync.required") {
 							handleResyncRequired(msg.data);
 							return;
@@ -954,6 +1026,12 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 						if (msg.type === "page-change-complete" || msg.type === "delta-replay-complete") requestPageHistory(connection, options.currentPageId.value);
 						if (msg.type === "ack.accepted" || msg.type === "op-rejected") {
 							const id = msg.data?.opId ?? msg.data?.cmdId;
+							const pending = typeof id === "string" ? pendingSceneOperations.get(id) as OutgoingPayload | undefined : undefined;
+							if (msg.type === "op-rejected" && pending?.commands) {
+								for (const command of pending.commands) options.cancelRejectedLocalCommand?.(command.id);
+								const rejected = new Set(pending.commands.map(command => command.id));
+								initLocalCommands = initLocalCommands.filter(command => !rejected.has(command.id));
+							}
 							if (typeof id === "string" && pendingSceneOperations.delete(id)) void queuePendingStore(async () => { if (pendingStore) await pendingStore.delete(id); });
 							if (msg.type === "op-rejected" && typeof id === "string") initLocalCommands = initLocalCommands.filter((command) => command.id !== id);
 						}
@@ -1024,7 +1102,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 				resetCollabPressurePolicy();
 				clearSessionRenewTimer();
 				socket.value = null;
-				historyRequests.clear();
+				cancelHistory();
 				if (isIntentionalClose.value) return;
 				scheduleReconnect();
 			};

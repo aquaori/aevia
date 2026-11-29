@@ -4,6 +4,7 @@ import type { RenderAtom } from "./sceneTypes";
 import { transformBounds } from "./matrix";
 
 export interface RenderIRItem {
+	component?: import("@collaborative-whiteboard/shared").SceneComponent;
 	id: string;
 	handle: AtomHandle;
 	atom: RenderAtom;
@@ -143,10 +144,15 @@ function renderAtomsEqual(left: RenderAtom, right: RenderAtom): boolean {
 			const other = right as typeof left;
 			return left.value === other.value && boxesEqual(left.box, other.box);
 		}
+		case "image": {
+			const other = right as typeof left;
+			return left.asset.packageDigest === other.asset.packageDigest && left.asset.path === other.asset.path && left.asset.contentHash === other.asset.contentHash && boxesEqual(left.box, other.box);
+		}
 	}
 }
 
 export function renderIRItemsEqual(left: RenderIRItem, right: RenderIRItem): boolean {
+	if (left.component?.componentId !== right.component?.componentId || left.component?.schemaVersion !== right.component?.schemaVersion || left.component?.packageDigest !== right.component?.packageDigest) return false;
 	if (left === right) return true;
 	if (
 		left.id !== right.id ||

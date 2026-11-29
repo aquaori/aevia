@@ -34,6 +34,7 @@ interface LocalCommandServiceOptions {
 		candidateCommandIds?: string[];
 	}) => void;
 	syncCommandState?: (command: Command) => void;
+	batchSceneUpdates?: (apply: () => void) => void;
 	isOffscreenMainCanvas?: () => boolean;
 	requestSceneRefresh?: () => void;
 	syncWorkerScene?: (commands: Command[], pageId: number, transformingCmdIds?: string[]) => void;
@@ -43,6 +44,18 @@ interface LocalCommandServiceOptions {
 
 export const createLocalCommandService = (options: LocalCommandServiceOptions) => {
 	const sendFailedMessage = "连接已断开，操作未发送。";
+	const pushBatch = (partials: Partial<Command>[]): CommandActionResult => {
+		if (partials.length < 1 || partials.length > 8 || partials.some(command => command.type !== "scene-op" || !command.sceneOperation)) return { ok: false, error: "无效的操作批次。" };
+		const commands = partials.map(partial => ({ points: [], tool: "pen", color: "#000000", size: 3, timestamp: Date.now(), isDeleted: false,
+			userId: options.userId.value, roomId: options.roomId.value, pageId: options.currentPageId.value, ...partial }) as Command);
+		const batchId = uuidv4();
+		if (!options.send("scene-batch", { batchId, commands })) return { ok: false, error: sendFailedMessage };
+		const apply = () => { for (const command of commands) { options.insertCommand(command); options.syncCommandState?.(command); } };
+		if (options.batchSceneUpdates) options.batchSceneUpdates(apply); else apply();
+		options.currentCommandIndex.value = options.getCommandCount() - 1;
+		if (!options.isOffscreenMainCanvas?.()) options.renderCanvas();
+		return { ok: true, command: commands[0] };
+	};
 
 	const pushCommand = (cmdPartial: Partial<Command>): CommandActionResult => {
 		if (cmdPartial.type !== "scene-op" || !cmdPartial.sceneOperation) {
@@ -295,6 +308,7 @@ export const createLocalCommandService = (options: LocalCommandServiceOptions) =
 
 	return {
 		pushCommand,
+		pushBatch,
 		undo,
 		redo,
 		clearCanvas,

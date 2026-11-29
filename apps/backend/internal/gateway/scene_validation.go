@@ -9,6 +9,7 @@ import (
 const sceneSchemaVersion = 2
 
 var sceneKinds = map[string]bool{
+	"component.replace": true,
 	"element.create":    true,
 	"element.append":    true,
 	"element.transform": true,
@@ -21,10 +22,12 @@ var sceneKinds = map[string]bool{
 }
 
 var sceneRecipes = map[string]bool{
-	"stroke": true,
-	"shape":  true,
-	"glyph":  true,
-	"bitmap": true,
+	"image":     true,
+	"component": true,
+	"stroke":    true,
+	"shape":     true,
+	"glyph":     true,
+	"bitmap":    true,
 }
 
 var legacySceneMutationTypes = map[string]bool{
@@ -40,11 +43,13 @@ var legacySceneMutationTypes = map[string]bool{
 }
 
 var elementRecipe = map[string]string{
-	"path":    "stroke",
-	"shape":   "shape",
-	"text":    "glyph",
-	"sticky":  "glyph",
-	"sticker": "bitmap",
+	"image":     "image",
+	"component": "component",
+	"path":      "stroke",
+	"shape":     "shape",
+	"text":      "glyph",
+	"sticky":    "glyph",
+	"sticker":   "bitmap",
 }
 
 var strokePatterns = map[string]bool{
@@ -52,6 +57,31 @@ var strokePatterns = map[string]bool{
 }
 
 func validateSceneCommand(c *wsClient, typ string, data map[string]any) (string, string, bool) {
+	return validateSceneCommandWithBatch(c, typ, data, false, false)
+}
+
+func validateSceneCommandWithBatch(c *wsClient, typ string, data map[string]any, inBatch bool, committedRetry bool) (string, string, bool) {
+	if typ == "scene-batch" {
+		members, ok := data["commands"].([]any)
+		if !validID(data["batchId"]) || !ok || len(members) < 1 || len(members) > 8 {
+			return "INVALID_BATCH", "Batch must contain 1..8 operations.", false
+		}
+		committedRetry = c.committedSceneBatch(data)
+		for _, value := range members {
+			cmd, ok := value.(map[string]any)
+			if !ok {
+				return "INVALID_BATCH", "Malformed batch member.", false
+			}
+			member := map[string]any{"cmd": cmd}
+			if !c.validateIncoming("push-cmd", member) {
+				return "INVALID_BATCH", "Batch member exceeds operation limits.", false
+			}
+			if code, reason, ok := validateSceneCommandWithBatch(c, "push-cmd", member, true, committedRetry); !ok {
+				return code, reason, false
+			}
+		}
+		return "", "", true
+	}
 	if legacySceneMutationTypes[typ] {
 		return "UPGRADE_REQUIRED", "This room accepts schemaVersion 2 scene operations only.", false
 	}
@@ -99,6 +129,24 @@ func validateSceneCommand(c *wsClient, typ string, data map[string]any) (string,
 	if code, reason, ok := validateScenePayload(kind, payload); !ok {
 		return code, reason, false
 	}
+	if kind == "element.create" || kind == "component.replace" {
+		descriptor, _ := payload["descriptor"].(map[string]any)
+		elementKind := stringValue(descriptor["elementKind"])
+		if elementKind == "image" || elementKind == "component" {
+			if !inBatch {
+				return "BATCH_REQUIRED", "Plugin resources must use an atomic batch.", false
+			}
+			if kind == "component.replace" && elementKind != "component" {
+				return "INVALID_SCENE_OPERATION", "Replacement must remain a component.", false
+			}
+			if component, ok := descriptor["component"].(map[string]any); ok && stringValue(component["componentId"]) != stringValue(op["elementId"]) {
+				return "INVALID_SCENE_OPERATION", "Component identity mismatch.", false
+			}
+			if err := c.validatePluginDescriptorForWrite(descriptor, committedRetry); err != nil {
+				return "INVALID_PLUGIN_RESOURCE", err.Error(), false
+			}
+		}
+	}
 	if kind == "page.clear" {
 		before := payload["before"].(map[string]any)
 		beforeLamport, _ := finiteNumber(before["lamport"])
@@ -116,20 +164,29 @@ func validateSceneCommand(c *wsClient, typ string, data map[string]any) (string,
 
 func validateScenePayload(kind string, payload map[string]any) (string, string, bool) {
 	switch kind {
-	case "element.create":
+	case "element.create", "component.replace":
 		descriptor, ok := payload["descriptor"].(map[string]any)
 		if !ok {
 			return "INVALID_SCENE_OPERATION", "Element descriptor is missing.", false
 		}
 		recipeID := stringValue(descriptor["recipeId"])
 		elementKind := stringValue(descriptor["elementKind"])
+		if kind == "component.replace" && elementKind != "component" {
+			return "INVALID_SCENE_OPERATION", "Replacement must remain a component.", false
+		}
+		if elementKind == "image" && !validPluginImage(descriptor["asset"]) {
+			return "UNSUPPORTED_ASSET", "Invalid image descriptor.", false
+		}
+		if elementKind == "component" && !validPluginComponent(descriptor["component"]) {
+			return "INVALID_SCENE_OPERATION", "Invalid component descriptor.", false
+		}
 		if !sceneRecipes[recipeID] {
 			return "UNSUPPORTED_RECIPE", "Primitive recipe is not supported by this server.", false
 		}
 		if !validID(descriptor["toolId"]) || elementRecipe[elementKind] != recipeID {
 			return "INVALID_SCENE_OPERATION", "Element kind or tool id is invalid.", false
 		}
-		if raw := descriptor["asset"]; raw != nil {
+		if raw := descriptor["asset"]; raw != nil && elementKind != "image" {
 			asset, ok := raw.(map[string]any)
 			key := stringValue(asset["key"])
 			if !ok || elementKind != "sticker" || intValue(asset["version"]) != 1 || (key != "emoji/sparkles" && key != "emoji/celebration" && key != "emoji/thumbs-up" && key != "emoji/idea") {

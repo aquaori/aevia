@@ -3,6 +3,8 @@ import { defineStore } from "pinia";
 import { computed, markRaw, ref, shallowRef } from "vue";
 import type { Command, FlatPoint, Point } from "@collaborative-whiteboard/shared";
 import { compareCommandOrder } from "@collaborative-whiteboard/shared";
+import { CommandIndex } from "./commandIndex";
+import { sortHistory, yieldHistory } from "../service/historyScheduling";
 
 /**
  * Merges per-page buckets that are each already in canonical order into one
@@ -44,7 +46,9 @@ const mergeSortedBuckets = (buckets: Command[][]): Command[] => {
 export const useCommandStore = defineStore("command", () => {
 	const pageCommands = shallowRef<Map<number, Command[]>>(new Map());
 	const loadedPageIds = ref<number[]>([]);
-	const commandMap = new Map<string, Command>();
+	const commandMap = markRaw(new CommandIndex());
+	let windowEpoch = 0;
+	let historyJournal: Command[] | null = null;
 	const pendingUpdates = ref<Map<string, Point[]>>(new Map());
 	const currentCommandIndex = ref(-1);
 	const lastSortedPoints = shallowRef<FlatPoint[]>([]);
@@ -149,6 +153,7 @@ export const useCommandStore = defineStore("command", () => {
 		}
 
 		commandMap.set(cmd.id, cmd);
+		historyJournal?.push(cmd);
 		touch();
 	};
 
@@ -190,6 +195,7 @@ export const useCommandStore = defineStore("command", () => {
 	};
 
 	const replaceLoadedPageWindow = (nextLoadedPageIds: number[], nextCommands: Command[]) => {
+		windowEpoch++;
 		const normalizedPageIds = Array.from(new Set(nextLoadedPageIds)).sort((left, right) => left - right);
 		const nextBuckets = new Map<number, Command[]>();
 		normalizedPageIds.forEach((pageId) => {
@@ -223,6 +229,7 @@ export const useCommandStore = defineStore("command", () => {
 		commands: Command[];
 		preservePoints?: boolean;
 	}) => {
+		windowEpoch++;
 		const nextBuckets = new Map(pageCommands.value);
 
 		input.unloadPageIds.forEach((pageId) => {
@@ -256,6 +263,7 @@ export const useCommandStore = defineStore("command", () => {
 	};
 
 	const clearClearedCommands = (clearCmd: Command) => {
+		windowEpoch++;
 		const bucket = pageCommands.value.get(clearCmd.pageId);
 		if (!bucket) {
 			return false;
@@ -276,6 +284,7 @@ export const useCommandStore = defineStore("command", () => {
 	};
 
 	const removeCommand = (cmdId: string) => {
+		windowEpoch++;
 		if (!commandMap.has(cmdId)) {
 			return null;
 		}
@@ -316,6 +325,7 @@ export const useCommandStore = defineStore("command", () => {
 	};
 
 	const pruneDeletedCommandsAfterPointer = (userId: string, pageId: number, pointer: number) => {
+		windowEpoch++;
 		if (pointer < 0) {
 			return [];
 		}
@@ -352,6 +362,54 @@ export const useCommandStore = defineStore("command", () => {
 		return removedCommandIds;
 	};
 
+	const mergePageHistory = async (pageId: number, history: Command[], signal: AbortSignal): Promise<boolean> => {
+		const epoch = windowEpoch;
+		const journal: Command[] = [];
+		historyJournal = journal;
+		const valid = () => !signal.aborted && windowEpoch === epoch && historyJournal === journal && loadedPageIds.value.includes(pageId);
+		let deadline = performance.now() + 2;
+		const checkpoint = async () => {
+			if (performance.now() < deadline) return;
+			await yieldHistory(signal);
+			deadline = performance.now() + 2;
+		};
+		try {
+			const index = new Map<string, Command>();
+			for (const command of history) {
+				if (command.pageId === pageId) index.set(command.id, command);
+				if (performance.now() >= deadline) await checkpoint();
+			}
+			// Live state always wins a duplicate; no active collections are mutated during preparation.
+			for (const command of commandMap.values()) {
+				index.set(command.id, command);
+				if (performance.now() >= deadline) await checkpoint();
+			}
+			const buckets = new Map<number, Command[]>();
+			for (const command of index.values()) {
+				const bucket = buckets.get(command.pageId) ?? [];
+				bucket.push(command);
+				buckets.set(command.pageId, bucket);
+				if (performance.now() >= deadline) await checkpoint();
+			}
+			for (const [id, bucket] of buckets) buckets.set(id, await sortHistory(bucket, signal));
+			for (let cursor = 0; cursor < journal.length; cursor++) {
+				const command = journal[cursor]!;
+				if (!index.has(command.id)) {
+					index.set(command.id, command);
+					const bucket = buckets.get(command.pageId) ?? [];
+					bucket.splice(lowerBound(bucket, command), 0, command);
+					buckets.set(command.pageId, bucket);
+				}
+				if (performance.now() >= deadline) await checkpoint();
+			}
+			if (!valid()) return false;
+			commandMap.replace(index);
+			pageCommands.value = buckets;
+			touch();
+			return true;
+		} finally { if (historyJournal === journal) historyJournal = null; }
+	};
+
 	return {
 		commands,
 		commandCount,
@@ -368,6 +426,7 @@ export const useCommandStore = defineStore("command", () => {
 		resolveConflict,
 		replaceLoadedPageWindow,
 		applyLoadedPageDelta,
+		mergePageHistory,
 		clearClearedCommands,
 		removeCommand,
 		pruneDeletedCommandsAfterPointer,

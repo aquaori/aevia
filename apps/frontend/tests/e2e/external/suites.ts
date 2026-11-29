@@ -17,8 +17,9 @@ import {
 	waitForVisibleScreenshotContent,
 	waitForCanvasChange,
 	waitForNonBlankCanvas,
+	waitForStableCanvas,
 } from "./canvas-observer";
-import { drawLine, drawLineLowLatency, observeUndoDispatch, openMeasuredRoomPage, openRoomPage, pressRedo, pressUndo, waitForPageChangeComplete } from "./ui-driver";
+import { drawLine, drawLineLowLatency, observeOperations, readPageDiagnostics, observeUndoDispatch, openMeasuredRoomPage, openRoomPage, pressRedo, pressUndo, waitForPageChangeComplete } from "./ui-driver";
 import { runMultiToolCollabWorkload, runSustainedStrokeWorkload, seedRichScene } from "./sustained-workloads";
 import { readPerformanceObserver } from "./performance-observer";
 import { ensureDir } from "./reporter";
@@ -41,6 +42,9 @@ import { withDeadline } from "./deadline";
 import { resolveLabPolicy } from "./lab/policy";
 import type { LabCaseEvaluation, LabPageSnapshot, LabPolicy, LabSpanViolation } from "./lab/types";
 import { caseKeyOf, isCaseSelected } from "./lab/select";
+import { runHistoryBackfill } from "./history-backfill";
+import { startConcurrencyDiagnostics } from "./concurrency-diagnostics";
+import { runApgBusiness } from "./apg-business";
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -563,7 +567,7 @@ const runSampledCase = async (
 		id,
 		scale: options.scale,
 		status: failedSample ? "failed" : "passed",
-		failureType: failedSample ? "performance" : "none",
+		failureType: failedSample ? (/mismatch/.test(failedSample.error ?? "") ? "correctness" : "performance") : "none",
 		durationMs: performance.now() - startedAt,
 		metrics: {
 			environment: context.config.environment,
@@ -893,16 +897,22 @@ const runBoundaryIncrementalFreeze = async (context: SuiteContext) =>
 		let crashType = "none";
 		let peakJsHeapMb = 0;
 
+		for (let sample = 0; sample < context.config.warmup + context.config.runs; sample++) {
 		for (const concurrency of context.config.concurrencyLevels) {
 			logStep(`incremental redraw flood: concurrency=${concurrency}`);
-			let observerProbe: Awaited<ReturnType<typeof createBoundaryProbe>> | null = null;
+			let reference: Awaited<ReturnType<typeof openRoomPage>> | undefined;
+            let primaryError: unknown;
+            let observerProbe: Awaited<ReturnType<typeof createBoundaryProbe>> | null = null;
 			const bots: ProtocolClient[] = [];
+            let observation: Awaited<ReturnType<typeof observeOperations>> | undefined;
+            let stopDiagnostics: Awaited<ReturnType<typeof startConcurrencyDiagnostics>>;
 			try {
 				const { roomId } = await createRoomWithUsers(context.config, ["IncBoundarySeed"]);
 				const observerUser = await joinRoom(context.config, roomId, `IncObserver${concurrency}`);
 				const opened = await openBoundaryRoomPage(context, observerUser, false);
 				observerProbe = opened.probe;
-				const roi = roiAround(480, 330, 260);
+				reference = await openRoomPage(context.browser, context.config, await joinRoom(context.config, roomId, "IncReference"));
+                const roi = roiAround(480, 330, 260);
 				const baseline = await capturePagePng(observerProbe.page, roi);
 				const users = await Promise.all(
 					Array.from({ length: concurrency }, (_, index) =>
@@ -914,33 +924,77 @@ const runBoundaryIncrementalFreeze = async (context: SuiteContext) =>
 					await bot.connect();
 					bots.push(bot);
 				}
-				const startedAt = performance.now();
+				// A round trip on every connection drains its initial room/membership traffic.
+				await Promise.all(bots.map(bot => bot.sendRawAndWaitFor("get-member-list", {}, "get-member-list")));
+				stopDiagnostics = await startConcurrencyDiagnostics(context.browser,[observerProbe.page, reference.page],artifactDir(context,`concurrency-profile-${concurrency}-${sample}`));
+				const presenceToastCount = await observerProbe.page.locator("[data-sonner-toast]").count();
+				if (presenceToastCount > 3) throw new Error(`Presence notification burst mounted ${presenceToastCount} toasts`);
+				const driverBaseline = bots.reduce((sum, bot) => ({ bytesSent: sum.bytesSent + bot.metrics.bytesSent, bytesReceived: sum.bytesReceived + bot.metrics.bytesReceived, receivedMessages: sum.receivedMessages + bot.metrics.receivedMessages, parseMs: sum.parseMs + bot.metrics.parseMs }), { bytesSent: 0, bytesReceived: 0, receivedMessages: 0, parseMs: 0 });
+				const operationCount = context.config.concurrencyWorkload === "fixed-total" ? 100 : concurrency;
+                const workload = Array.from({ length: operationCount }, (_, index) => bots[index % bots.length]!);
+                const ids = workload.map((_, index) => `boundary-${concurrency}-${index}`);
+				observation = await observeOperations(observerProbe.page, ids, context.config.caseTimeoutMs);
+                const startedAt = performance.now();
+                const received = observation.complete.then(() => performance.now() - startedAt);
+				const firstPixel = waitForScreenshotChange(observerProbe.page, baseline, {
+					roi, timeoutMs: context.config.freezeMs, minDiffRatio: 0.003, pollMs: 16,
+				}).then(result => ({ ...result, elapsedMs: performance.now() - startedAt }));
+				// Attach rejection handlers immediately; either observation can fail before ACKs finish.
+				void received.catch(() => {});
+				void firstPixel.catch(() => {});
+				let sendCallbacksMs = 0;
 				await Promise.all(
-					bots.map((bot, index) =>
+					workload.map((bot, index) =>
 						bot.sendCommittedStroke({
+							commandId: ids[index],
+							waitForCommit: true,
+							onSent: () => { sendCallbacksMs = Math.max(sendCallbacksMs, performance.now() - startedAt); },
 							points: createLinePoints(32, { x: 0.12 + (index % 12) * 0.05, y: 0.25 }, { x: 0.003, y: 0.002 }),
 							color: index % 2 === 0 ? "#dc2626" : "#2563eb",
 							size: 4,
 						})
 					)
 				);
-				const changed = await waitForScreenshotChange(observerProbe.page, baseline, {
-					roi,
-					timeoutMs: context.config.freezeMs,
-					minDiffRatio: 0.003,
-				}).catch((error: unknown) => ({
+				const allCommittedAckMs = performance.now() - startedAt;
+				const observerReceiveAllMs = await received;
+				const changed = await firstPixel.catch((error: unknown) => ({
 					elapsedMs: context.config.freezeMs,
 					frames: 0,
 					diffRatio: 0,
 					error: errorMessage(error),
 				}));
+								let finalDifference: number;
+                await stopDiagnostics?.();
+				try {
+					await waitForStableCanvas(observerProbe.page, { timeoutMs: context.config.caseTimeoutMs, stableFrames: 4 });
+					const diff = await compareCanvasPages(observerProbe.page, reference!.page, { threshold: 0.015 });
+					finalDifference = diff.diffRatio;
+					if (diff.diffRatio > diff.passThreshold) throw new Error(`concurrent replay mismatch: ${diff.diffRatio}`);
+				} finally { /* Observer cleanup runs after measurement collection. */ }
+				const convergenceMs = performance.now() - startedAt;
 				const metrics = await observerProbe.readMetrics();
 				const scaleCrashType = classifyCrash(observerProbe.crash);
 				peakJsHeapMb = maxNumber(peakJsHeapMb, metrics.usedHeapMb, metrics.jsHeapUsedMb);
 				records.push({
 					concurrency,
-					dispatchMs: performance.now() - startedAt,
-					firstScreenshotChangeMs: changed.elapsedMs,
+					measurementContract: 2,
+					presenceToastCount,
+					sample: sample < context.config.warmup ? sample + 1 : sample - context.config.warmup + 1,
+					warmup: sample < context.config.warmup,
+					operations: operationCount,
+                    workload: context.config.concurrencyWorkload ?? "fixed-per-client",
+                    sentBytes: bots.reduce((sum, bot) => sum+bot.metrics.bytesSent, 0) - driverBaseline.bytesSent,
+                    driverReceivedMessages: bots.reduce((sum, bot) => sum+bot.metrics.receivedMessages, 0) - driverBaseline.receivedMessages,
+                    driverReceivedBytes: bots.reduce((sum, bot) => sum+bot.metrics.bytesReceived, 0) - driverBaseline.bytesReceived,
+                    driverParseMs: bots.reduce((sum, bot) => sum+bot.metrics.parseMs, 0) - driverBaseline.parseMs,
+                    observers: 2,
+					points: operationCount * 32,
+					sendCallbacksMs,
+					allCommittedAckMs,
+					observerReceiveAllMs,
+					firstVisibleChangeMs: changed.elapsedMs,
+					convergenceMs,
+					finalDifference,
 					screenshotPolls: changed.frames,
 					roiDiffRatio: changed.diffRatio,
 					softFreeze: changed.elapsedMs >= context.config.freezeMs,
@@ -954,10 +1008,18 @@ const runBoundaryIncrementalFreeze = async (context: SuiteContext) =>
 					break;
 				}
 				lastSurvivedConcurrency = concurrency;
-			} finally {
-				bots.forEach((bot) => bot.close());
-				await observerProbe?.close();
-			}
+			} catch (error) { primaryError = error; } finally {
+                observation?.cancel();
+                await stopDiagnostics?.();
+                const dir = artifactDir(context, EXTERNAL_CASES.redrawFreezeBoundary.id);
+                writeFileSync(path.join(dir, "scale-records.json"), JSON.stringify({ records, failure: primaryError ? errorMessage(primaryError) : undefined }, null, 2));
+                try { await observerProbe?.close(); await reference?.close(); }
+                catch (cleanupError) { primaryError = primaryError ? new AggregateError([primaryError, cleanupError], `${errorMessage(primaryError)}; cleanup: ${errorMessage(cleanupError)}`) : cleanupError; }
+                finally { bots.forEach(bot => bot.close()); }
+            }
+            if (primaryError) throw primaryError;
+		}
+
 		}
 
 		return {
@@ -1232,6 +1294,8 @@ export const runCorrectnessSmoke = async (context: SuiteContext): Promise<CaseRe
 
 export const runCorrectnessFull = async (context: SuiteContext): Promise<CaseResult[]> => [
 	...(await runCorrectnessSmoke(context)),
+	...(await optionalCase(context, EXTERNAL_CASES.historyBackfill.id, () => runHistoryBackfill(context))),
+	...(await optionalCase(context, EXTERNAL_CASES.apgBusiness.id, () => runApgBusiness(context))),
 	...(await optionalCase(context, EXTERNAL_CASES.concurrentCrossing.id, async () => {
 		const dir = artifactDir(context, EXTERNAL_CASES.concurrentCrossing.id);
 		const { users } = await createRoomWithUsers(context.config, ["CrossA", "CrossB"]);
@@ -1685,6 +1749,7 @@ export const runPerformanceExternal = async (context: SuiteContext): Promise<Cas
 		})));
 
 		results.push(...(await optionalSampledCase(context, EXTERNAL_CASES.richSceneJoinPerformance.id, async () => {
+			const dir = artifactDir(context, `rich-scene-join-${Date.now()}`);
 			const { roomId } = await createRoomWithUsers(context.config, ["RichJoinSeedCheck"]);
 			const seeded = await seedRichScene(context.config, roomId, 12000);
 			const [observerUser, refUser] = await Promise.all([
@@ -1694,7 +1759,7 @@ export const runPerformanceExternal = async (context: SuiteContext): Promise<Cas
 			const observer = await openMeasuredRoomPage(context.browser, context.config, observerUser);
 			const refPage = await openMeasuredRoomPage(context.browser, { ...context.config, labEnabled: false }, refUser);
 			try {
-				const diff = await compareCanvasPages(observer.page, refPage.page, { threshold: 0.015 });
+				const diff = await compareCanvasPages(observer.page, refPage.page, { threshold: 0.015, diffPath: path.join(dir, "diff.png") });
 				const perf = await readPerformanceObserver(observer.page);
 				if (diff.diffRatio > diff.passThreshold) {
 					throw new Error(`rich-scene-join mismatch: diff=${diff.diffRatio}`);
@@ -1713,6 +1778,11 @@ export const runPerformanceExternal = async (context: SuiteContext): Promise<Cas
 					longTaskTotalMs: perf.longTaskTotalMs,
 				};
 			} finally {
+				await Promise.allSettled([
+					saveCanvasPng(observer.page, path.join(dir, "observer.png")),
+					saveCanvasPng(refPage.page, path.join(dir, "reference.png")),
+				]);
+				writeFileSync(path.join(dir, "diagnostics.json"), JSON.stringify({ observer: readPageDiagnostics(observer.page), reference: readPageDiagnostics(refPage.page) }, null, 2));
 				await Promise.allSettled([observer.close(), refPage.close()]);
 			}
 		})));

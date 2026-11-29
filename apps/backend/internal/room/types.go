@@ -9,15 +9,16 @@ import (
 type ClientID string
 
 type ClientInfo struct {
-	ID       ClientID
-	UserID   string
-	UserName string
-	Account  bool
-	PageID   int
-	Epoch    uint64
-	Send     chan Outbound
-	Abort    func()
-	Done     <-chan struct{}
+	Capabilities map[string]bool
+	ID           ClientID
+	UserID       string
+	UserName     string
+	Account      bool
+	PageID       int
+	Epoch        uint64
+	Send         chan Outbound
+	Abort        func()
+	Done         <-chan struct{}
 }
 
 type Outbound struct {

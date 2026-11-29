@@ -248,6 +248,9 @@ interface PageChangeStreamState {
 }
 
 export const createCollabCommandHandlers = (options: CollabMessageDispatcherOptions) => {
+	let deltaReplayActive = false;
+	// Notification identity must outlive page-window eviction, but stay bounded.
+	const recentClearOperations = new Set<string>();
 	const commandStore = useCommandStore();
 	let initStreamState: InitStreamState | null = null;
 	let initCompletionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -578,6 +581,7 @@ export const createCollabCommandHandlers = (options: CollabMessageDispatcherOpti
 	};
 
 	const handleInitMeta = (msg: CollabIncomingMessage) => {
+		deltaReplayActive = false;
 		clearInitCompletionTimer();
 		if (labEnabled()) {
 			labMark(LAB_MARK_INIT_META);
@@ -825,6 +829,7 @@ export const createCollabCommandHandlers = (options: CollabMessageDispatcherOpti
 	 * delta-resumed reconnect leaves the UI stuck in "reconnecting".
 	 */
 	const handleDeltaReplayMeta = (msg: CollabIncomingMessage) => {
+		deltaReplayActive = true;
 		if (typeof msg.data.userId === "string") options.userId.value = msg.data.userId;
 		if (typeof msg.data.onlineCount === "number") options.onlineCount.value = msg.data.onlineCount;
 		if (Array.isArray(msg.data.memberList)) options.memberList.value = msg.data.memberList;
@@ -836,6 +841,7 @@ export const createCollabCommandHandlers = (options: CollabMessageDispatcherOpti
 	};
 
 	const handleDeltaReplayComplete = (_msg: CollabIncomingMessage) => {
+		deltaReplayActive = false;
 		if (labEnabled()) {
 			labMark(LAB_MARK_DELTA_COMPLETE);
 			labSpanEnd(LAB_SPAN_DELTA_REPLAY);
@@ -1385,8 +1391,18 @@ export const createCollabCommandHandlers = (options: CollabMessageDispatcherOpti
 			useLamportStore().syncLamport(Number(msg.data.lamport ?? cmd.sceneOperation?.lamport ?? cmd.lamport ?? 0));
 
 			if (pushType === "normal") {
+				const isNewCommand = !options.commandMap.has(cmd.id);
 				options.insertCommand(cmd);
 				const operation = cmd.sceneOperation;
+				if (operation?.kind === "page.clear") {
+					const alreadySeen = recentClearOperations.has(operation.opId);
+					recentClearOperations.add(operation.opId);
+					if (recentClearOperations.size > 256) recentClearOperations.delete(recentClearOperations.values().next().value!);
+					if (isNewCommand && !alreadySeen && !deltaReplayActive && cmd.userId !== options.userId.value) {
+						const userName = options.memberList.value.find(([userId]) => userId === cmd.userId)?.[1] || "有用户";
+						toast.info(`${userName} 在页面 ${cmd.pageId + 1} 执行了清屏操作`);
+					}
+				}
 				const restoresClearedHistory = Boolean(
 					operation?.kind === "history.toggle" &&
 					operation.payload.enabled === false &&
@@ -1538,6 +1554,8 @@ export const createCollabCommandHandlers = (options: CollabMessageDispatcherOpti
 	const handlePageAdd = (msg: CollabIncomingMessage) => {
 		const { totalPages: newTotalPages } = msg.data;
 		if (newTotalPages > options.totalPages.value) {
+			options.totalPages.value = newTotalPages;
+			if (deltaReplayActive) return;
 			const createdByCurrentUser = msg.data.userId === options.userId.value;
 			toast.info(`${msg.data.username ? msg.data.username : "有用户"} 创建了页面${msg.data.totalPages}`, {
 				action: {
@@ -1545,7 +1563,6 @@ export const createCollabCommandHandlers = (options: CollabMessageDispatcherOpti
 					onClick: () => options.goToPage(msg.data.totalPages - 1),
 				},
 			});
-			options.totalPages.value = newTotalPages;
 			if (createdByCurrentUser) {
 				options.goToPage(newTotalPages - 1);
 			}

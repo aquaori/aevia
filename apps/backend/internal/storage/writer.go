@@ -30,6 +30,11 @@ type Writer struct {
 }
 
 type writeRequest struct {
+	commands       []domain.Command
+	batchID        string
+	userID         string
+	digest         string
+	capabilities   []string
 	kind           string
 	roomID         string
 	cmdID          string

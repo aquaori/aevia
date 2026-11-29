@@ -5,6 +5,7 @@ go 1.24.0
 require (
 	github.com/coder/websocket v1.8.14
 	golang.org/x/crypto v0.43.0
+	golang.org/x/image v0.32.0
 	modernc.org/sqlite v1.39.1
 )
 

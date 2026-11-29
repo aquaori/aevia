@@ -101,7 +101,7 @@ func handleTextClientMessage(c *wsClient, payload []byte) {
 
 func (c *wsClient) canEdit(event string) bool {
 	switch event {
-	case "push-cmd", "cmd-start", "cmd-update", "cmd-stop", "undo-cmd", "redo-cmd", "delete-cmd", "cmd-batch-move", "cmd-batch-update", "cmd-batch-stop", "cmd-page-add":
+	case "scene-batch", "push-cmd", "cmd-start", "cmd-update", "cmd-stop", "undo-cmd", "redo-cmd", "delete-cmd", "cmd-batch-move", "cmd-batch-update", "cmd-batch-stop", "cmd-page-add":
 	default:
 		return true
 	}

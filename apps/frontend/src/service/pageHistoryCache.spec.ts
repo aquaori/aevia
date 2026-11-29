@@ -13,7 +13,7 @@ describe("PageHistoryCache", () => {
 	});
 
 	it("isolates, persists, loads, and clears page history fragments by room instance and user", async () => {
-		const backing = new Map<string, unknown>();
+		const stores = new Map<string, Map<string, unknown>>();
 		const fakeDB = {
 			objectStoreNames: { contains: () => true },
 			createObjectStore: vi.fn(),
@@ -21,7 +21,13 @@ describe("PageHistoryCache", () => {
 				const tx: Record<string, unknown> = {
 					oncomplete: null,
 					onerror: null,
-					objectStore: () => ({
+					objectStore: (name: string) => {
+                        const backing = stores.get(name) ?? new Map<string, unknown>();
+                        stores.set(name, backing);
+                        const read = (result: unknown) => { const req: Record<string, unknown> = { result }; queueMicrotask(() => { (req.onsuccess as (() => void))?.(); }); return req; };
+                        return {
+                        getAll: () => read([...backing.values()]),
+                        getAllKeys: () => read([...backing.keys()]),
 						get: (key: string) => {
 							const req: Record<string, unknown> = { result: backing.get(key), onsuccess: null, onerror: null };
 							queueMicrotask(() => (req.onsuccess as (() => void) | null)?.());
@@ -29,13 +35,13 @@ describe("PageHistoryCache", () => {
 						},
 						put: (val: unknown, key: string) => {
 							backing.set(key, structuredClone(val));
-							queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
+							setTimeout(() => (tx.oncomplete as (() => void) | null)?.(), 0);
 						},
 						delete: (key: string) => {
 							backing.delete(key);
-							queueMicrotask(() => (tx.oncomplete as (() => void) | null)?.());
+							setTimeout(() => (tx.oncomplete as (() => void) | null)?.(), 0);
 						},
-					}),
+					}; },
 				};
 				return tx;
 			},

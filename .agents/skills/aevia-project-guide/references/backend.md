@@ -138,3 +138,11 @@ tokens, protected-route auth, and the failure-only join throttle.
 
 Both commands run from the repo root and wrap `go vet ./...` / `go test ./...` in
 `apps/backend`. `npm run test:ci` includes them.
+
+## History and atomic plugin output
+
+`internal/room/page_history.go` pins a snapshot on the actor then reads/filters/sorts off-actor with bounded history slots. `page-history-flow-v1` uses ACK credit and explicit cancellation. `scene_batch.go` commits 1–8 operations as one durable sequence; `storage/scene_batches.go` stores idempotency and client requirements transactionally. Required scene capabilities survive restart and gate subsequent joins.
+
+History ACK/cancel credit uses a separate bounded gateway token bucket in `rate_limiter.go`; never charge it to edit tokens. History streams pace blocks by at least 1 ms so valid credit remains below this budget. Default-limit testing is necessary: high-limit seed fixtures can hide stalled-credit retries.
+
+Forced user revocation in `notifyUserMessage` closes the target and calls `handleLeave` so history cancellation, peer membership and online-count updates share the normal departure path. Deleting the client before this path suppresses its departure broadcast.

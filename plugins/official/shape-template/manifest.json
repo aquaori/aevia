@@ -1,0 +1,39 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.shape-template",
+  "name": "Shape Template",
+  "version": "1.0.0",
+  "scope": "system",
+  "main": "main.js",
+  "permissions": [
+    "scene.write",
+    "ui.preview",
+    "scene.read"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "insert",
+        "label": "Insert Card",
+        "resource": "assets/card.json",
+        "shortcut": "Alt+Shift+2"
+      },
+      {
+        "id": "component",
+        "label": "Insert Semantic Card",
+        "resource": "assets/card.json"
+      },
+      {
+        "id": "upgrade",
+        "label": "Upgrade Semantic Card",
+        "resource": "assets/card.json"
+      },
+      {
+        "id": "image",
+        "label": "Insert Image",
+        "resource": "assets/image.json"
+      }
+    ]
+  }
+}

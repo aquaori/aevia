@@ -5,6 +5,33 @@ import { installPerformanceObserver } from "./performance-observer";
 import { captureLabSnapshot, installLabRuntime, trackLabPage } from "./lab/install";
 
 const pageSockets = new WeakMap<Page, Set<PlaywrightWebSocket>>();
+const diagnostics = new WeakMap<Page, { errors: string[]; frames: object[] }>();
+
+export const readPageDiagnostics = (page: Page) => diagnostics.get(page);
+
+/** Subscribe before sending; count identities, not packets or visible ink. */
+export const observeOperations = async (page: Page, ids: string[], timeoutMs: number) => {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Network.enable");
+    const pending = new Set(ids);
+    let cancel!: () => void;
+    const complete = new Promise<void>((resolve, reject) => {
+        const cleanup = () => { clearTimeout(timer); session.off("Network.webSocketFrameReceived", onFrame); void session.detach().catch(() => {}); };
+        const onFrame = ({ response }: { response: { opcode: number; payloadData: string } }) => {
+            if (response.opcode !== 1) return;
+            try {
+                const msg = JSON.parse(response.payloadData);
+                if (msg.type === "push-cmd") pending.delete(String(msg.data?.cmd?.id ?? msg.data?.id));
+                if (pending.size === 0) { cleanup(); resolve(); }
+            } catch { /* Non-command frames do not satisfy the operation oracle. */ }
+        };
+        const timer = setTimeout(() => { cleanup(); reject(new Error(`observer missing ${pending.size} operations`)); }, timeoutMs);
+        cancel = () => { cleanup(); reject(new Error("operation observation cancelled")); };
+        session.on("Network.webSocketFrameReceived", onFrame);
+    });
+    void complete.catch(() => {});
+    return { complete, cancel };
+};
 
 export const observeUndoDispatch = (page: Page) => {
 	const sockets = pageSockets.get(page);
@@ -114,9 +141,23 @@ const createRoomPage = async (browser: Browser, config: ExternalConfig) => {
 		recordVideo: undefined,
 	});
 	const page = await launchContext.newPage();
+	const evidence = { errors: [] as string[], frames: [] as object[] };
+	diagnostics.set(page, evidence);
+	page.on("pageerror", error => evidence.errors.push(error.message));
 	const sockets = new Set<PlaywrightWebSocket>();
 	pageSockets.set(page, sockets);
-	page.on("websocket", socket => { sockets.add(socket); socket.on("close", () => sockets.delete(socket)); });
+	page.on("websocket", socket => {
+		sockets.add(socket);
+		socket.on("close", () => sockets.delete(socket));
+		socket.on("framereceived", ({ payload }) => {
+			if (typeof payload !== "string") return;
+			try {
+				const msg = JSON.parse(payload);
+				evidence.frames.push({ at: performance.now(), type: msg.type, id: msg.data?.cmd?.id, roomSeq: msg.data?.roomSeq });
+				if (evidence.frames.length > 256) evidence.frames.shift();
+			} catch { /* Keep bounded metadata only, never duplicate geometry. */ }
+		});
+	});
 	if (config.labEnabled) {
 		// Must be registered before the first navigation so the lab runtime exists
 		// before any application script runs.
@@ -152,6 +193,11 @@ export const openRoomPage = async (
 ): Promise<BrowserPage> => {
 	const roomPage = await createRoomPage(browser, config);
 	const { page } = roomPage;
+	const errors: string[] = [];
+	page.on("pageerror", error => errors.push(error.message));
+	page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+	page.on("requestfailed", request => errors.push(request.url() + ": " + request.failure()?.errorText));
+	try {
 	await beforeNavigation?.(page);
 
 	await page.goto(config.frontendUrl);
@@ -163,6 +209,12 @@ export const openRoomPage = async (
 	await page.locator("canvas").first().waitFor({ timeout: 30000 });
 	await page.locator('[role="status"]').filter({ hasText: "正在准备画布" }).waitFor({ state: "hidden", timeout: 30000 });
 	await installCanvasObserver(page);
+	} catch (error) {
+		const detail = await page.locator("body").innerText({ timeout: 1500 }).catch(() => "");
+		const url = page.url();
+		await roomPage.close().catch(() => {});
+		throw new Error(String(error) + "\nRoom URL: " + url + "\nBrowser errors: " + errors.slice(-12).join("\n") + "\nPage: " + detail.slice(0, 1200), { cause: error });
+	}
 
 	return {
 		page,
@@ -194,19 +246,22 @@ export const openMeasuredRoomPage = async (
 		sampleSize: 96,
 		stableFrames: 2,
 		quietWindowMs: 500,
-		waitForCollectionStop: config.labEnabled,
+		waitForCollectionStop: true,
 		maxDiffRatio: 0.0001,
 	}) });
 	await beforeNavigation?.(page);
 	await page.goto(`${config.frontendUrl}/room`);
 	const concurrentAction = afterNavigation?.(page);
+	await page.locator("canvas").first().waitFor({ timeout: config.caseTimeoutMs });
+	await page.locator('[role="status"]').filter({ hasText: "正在准备画布" }).waitFor({ state: "hidden", timeout: config.caseTimeoutMs });
+	await page.evaluate(() => document.fonts.ready);
 	if (config.labEnabled) {
 		await page.waitForFunction(() => {
 			const marks = (window as unknown as { __AEVIA_LAB__?: { marks: { name: string; detail?: { reason?: string } }[] } }).__AEVIA_LAB__?.marks ?? [];
 			return marks.some(mark => mark.name === "aevia.frame.first-paint") && marks.some(mark => mark.name === "aevia.frame.render-complete" && mark.detail?.reason === "init-stream-final");
 		}, undefined, { timeout: config.caseTimeoutMs });
-		await page.evaluate(() => { (window as unknown as { __externalRenderCollectionStopped: boolean }).__externalRenderCollectionStopped = true; });
 	}
+	await page.evaluate(() => { (window as unknown as { __externalRenderCollectionStopped: boolean }).__externalRenderCollectionStopped = true; });
 	await concurrentAction;
 	const initialRender = await page.evaluate(
 		() => (window as Window & { __externalRoomRenderMeasurement?: {

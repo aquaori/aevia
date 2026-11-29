@@ -1,7 +1,48 @@
 {
-	"schemaVersion": 1,
-	"scope": "Backend HTTP routes, WebSocket event types, accepted scene-operation kinds, frontend routes and built-in tool IDs; per-tool interaction scenarios and full product coverage are not yet complete.",
 	"obligations": [
+		{
+			"id": "http.apg.state.read",
+			"kind": "http",
+			"surface": "GET /api/apg/state/{id}",
+			"state": "obligation_verified",
+			"oracle": "Session, enabled package digest, system scope and shared-state permission are required; two real browsers read the same persisted revision after one of them writes.",
+			"evidence": [
+				"go:TestAPGSharedStateAuthorizationAndCAS",
+				"external:apg-official-business"
+			]
+		},
+		{
+			"id": "http.apg.state.write",
+			"kind": "http",
+			"surface": "PUT /api/apg/state/{id}",
+			"state": "obligation_verified",
+			"oracle": "Current editor role, matching digest and a matching revision are required; a stale revision is rejected and the acknowledged revision is the caller's revision + 1.",
+			"evidence": [
+				"go:TestAPGSharedStateAuthorizationAndCAS",
+				"external:apg-official-business"
+			]
+		},
+		{
+			"id": "http.apg.asset",
+			"kind": "http",
+			"surface": "GET /api/apg/asset/{digest}/{name...}",
+			"state": "obligation_verified",
+			"oracle": "Archived package bytes are served as inert content-addressed resources (octet-stream, attachment, sandbox CSP) and a system plugin consumes an assets/*.json resource through this route.",
+			"evidence": [
+				"go:TestAPGArchivedResourceIsInert",
+				"external:apg-official-business"
+			]
+		},
+		{
+			"id": "http.apg.catalog",
+			"kind": "http",
+			"surface": "GET /api/apg/catalog",
+			"state": "obligation_verified",
+			"oracle": "The deployment catalog reloads enabled packages and fails closed on invalid packages.",
+			"evidence": [
+				"go:TestAPGCatalogEndpointReloadsAndFailsClosed"
+			]
+		},
 		{
 			"id": "http.health.live",
 			"kind": "http",
@@ -912,6 +953,48 @@
 			"state": "uncovered",
 			"oracle": "Sticker input handles a successful asset and a missing or failed asset without corrupting the scene.",
 			"evidence": []
+		},
+		{
+			"id": "ws.scene-batch",
+			"kind": "ws",
+			"surface": "scene-batch",
+			"state": "obligation_verified",
+			"oracle": "Atomic scene batch persists and replays with one room sequence; retries are idempotent.",
+			"evidence": [
+				"go:TestSceneBatchReplayAndIdempotency"
+			]
+		},
+		{
+			"id": "scene.component.replace",
+			"kind": "scene",
+			"surface": "component.replace",
+			"state": "obligation_verified",
+			"oracle": "Atomic scene batch persists and replays with one room sequence; retries are idempotent.",
+			"evidence": [
+				"go:TestSceneBatchReplayAndIdempotency"
+			]
+		},
+		{
+			"id": "ws.page-history-ack",
+			"kind": "ws",
+			"surface": "page-history-ack",
+			"state": "obligation_verified",
+			"oracle": "History waits for matching credit and cancellation prevents further blocks.",
+			"evidence": [
+				"go:TestPageHistoryFlowControl"
+			]
+		},
+		{
+			"id": "ws.page-history-cancel",
+			"kind": "ws",
+			"surface": "page-history-cancel",
+			"state": "obligation_verified",
+			"oracle": "History waits for matching credit and cancellation prevents further blocks.",
+			"evidence": [
+				"go:TestPageHistoryFlowControl"
+			]
 		}
-	]
+	],
+	"schemaVersion": 1,
+	"scope": "Backend HTTP routes, WebSocket event types, accepted scene-operation kinds, frontend routes and built-in tool IDs; per-tool interaction scenarios and full product coverage are not yet complete."
 }

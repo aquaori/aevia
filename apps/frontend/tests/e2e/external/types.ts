@@ -32,6 +32,7 @@ export interface ExternalConfig {
 	scales: number[];
 	boundaryScales: number[];
 	concurrencyLevels: number[];
+    concurrencyWorkload?: "fixed-per-client" | "fixed-total";
 	latencies: number[];
 	runs: number;
 	warmup: number;

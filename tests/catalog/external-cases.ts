@@ -7,6 +7,7 @@ export type ExternalCaseDefinition = {
 };
 
 export const EXTERNAL_CASES = {
+	historyBackfill: { id: "history-backfill-responsive", capability: "cleared history backfill alongside live editing", oracle: "all hidden records arrive while live edits remain consistent with a fresh replay; external scheduling evidence is retained", ciRequired: false },
 	harnessHealth: {
 		id: "harness-health",
 		capability: "public websocket delivery to a rendered canvas",
@@ -35,6 +36,12 @@ export const EXTERNAL_CASES = {
 		id: "protocol-multipage-isolation",
 		capability: "page-specific operation replay and page navigation",
 		oracle: "the expected page region is nonblank while the other page's region remains blank, then the checks reverse after navigation",
+		ciRequired: true,
+	},
+	apgBusiness: {
+		id: "apg-official-business",
+		capability: "signed official APG execution, CAS state and plugin-independent replay",
+		oracle: "two browsers observe native template pixels and shared state, then a late joiner reproduces the canvas after the template plugin is disabled",
 		ciRequired: true,
 	},
 	networkRecovery: {
@@ -126,6 +133,7 @@ export const CI_REQUIRED_EXTERNAL_CASE_IDS = Object.values(EXTERNAL_CASES)
  */
 export const CORRECTNESS_FULL_EXTERNAL_CASE_IDS = [
 	...CI_REQUIRED_EXTERNAL_CASE_IDS,
+	EXTERNAL_CASES.historyBackfill.id,
 	EXTERNAL_CASES.undoRedoConvergence.id,
 	EXTERNAL_CASES.lateJoinerUndoConsistency.id,
 ];
