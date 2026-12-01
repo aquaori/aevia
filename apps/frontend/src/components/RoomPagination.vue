@@ -53,7 +53,7 @@
 					? 'af-room-tool-active hover:brightness-95'
 					: 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
 			"
-			:title="props.currentPageId === props.totalPages - 1 ? '新建画页' : '下一页'"
+			:title="props.currentPageId === props.totalPages - 1 ? '新建页面' : '下一页'"
 		>
 			<Plus
 				v-if="props.currentPageId === props.totalPages - 1"

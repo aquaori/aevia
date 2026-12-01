@@ -66,6 +66,34 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/components/RoomEphemeralOverlay.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomEphemeralOverlay.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/components/RoomExportStudioModal.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomExportStudioModal.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/components/RoomHeader.vue",
       "kind": "frontend",
       "path": "apps/frontend/src/components/RoomHeader.vue",
@@ -980,6 +1008,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/service/exportRoomCanvas.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/service/exportRoomCanvas.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/service/historyScheduling.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/service/historyScheduling.ts",
@@ -1012,6 +1054,7 @@
       "kind": "frontend",
       "path": "apps/frontend/src/service/nativeToolPolicy.ts",
       "state": "covered",
+      "owner": "apps/frontend/src/service/nativeToolPolicy.unit.spec.ts",
       "evidence": [
         {
           "kind": "vitest",
@@ -1022,8 +1065,7 @@
           "kind": "external",
           "caseId": "native-plugin-tools"
         }
-      ],
-      "owner": "apps/frontend/src/service/nativeToolPolicy.unit.spec.ts"
+      ]
     },
     {
       "id": "frontend:apps/frontend/src/service/pageHistoryCache.ts",
@@ -1994,6 +2036,7 @@
       "kind": "go",
       "path": "apps/backend/internal/gateway/native_tool_policy.go",
       "state": "covered",
+      "owner": "apps/backend/internal/gateway/native_tool_policy_test.go",
       "evidence": [
         {
           "kind": "go",
@@ -2001,8 +2044,7 @@
           "file": "apps/backend/internal/gateway/native_tool_policy_test.go",
           "level": "unit"
         }
-      ],
-      "owner": "apps/backend/internal/gateway/native_tool_policy_test.go"
+      ]
     },
     {
       "id": "go:apps/backend/internal/gateway/origin.go",
@@ -2420,6 +2462,7 @@
       "kind": "go",
       "path": "apps/backend/internal/room/native_tool_policy.go",
       "state": "covered",
+      "owner": "apps/backend/internal/room/native_tool_policy_test.go",
       "evidence": [
         {
           "kind": "go",
@@ -2427,8 +2470,7 @@
           "file": "apps/backend/internal/room/native_tool_policy_test.go",
           "level": "unit"
         }
-      ],
-      "owner": "apps/backend/internal/room/native_tool_policy_test.go"
+      ]
     },
     {
       "id": "go:apps/backend/internal/room/page_history.go",

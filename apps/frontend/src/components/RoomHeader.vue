@@ -1,8 +1,19 @@
 <!-- File role: room header UI for room info, live avatar stack, sharing, and collaboration entry points. -->
 <script setup lang="ts">
 	import { computed, onUnmounted, ref } from "vue";
-	import { Users, Copy, Check, Keyboard, Settings, UserPlus, MoreHorizontal, Film } from "lucide-vue-next";
+	import { Users, Copy, Check, Keyboard, Settings, UserPlus, MoreHorizontal, Film, Sparkles, Download, Puzzle, Timer, Wand2 } from "lucide-vue-next";
 	import aeviaIconUrl from "../assets/brand/aevia-icon.png";
+	import type { ApgToolbarItemView } from "../service/apgCatalog";
+
+	const HEADER_PLUGIN_ICONS = {
+		download: Download,
+		sparkles: Sparkles,
+		timer: Timer,
+		wand: Wand2,
+		puzzle: Puzzle,
+	} as const;
+	const resolveHeaderPluginIcon = (icon?: string) =>
+		icon ? (HEADER_PLUGIN_ICONS[icon as keyof typeof HEADER_PLUGIN_ICONS] ?? null) : null;
 
 	const props = defineProps<{
 		visible: boolean;
@@ -20,6 +31,10 @@
 		onOpenRoomSettings: () => void;
 		onToggleShortcuts: () => void;
 		onOpenTimelapse?: () => void;
+		pluginCount?: number;
+		onOpenPlugins?: () => void;
+		headerPluginItems?: ApgToolbarItemView[];
+		onRunHeaderPlugin?: (item: ApgToolbarItemView) => void;
 	}>();
 
 	const avatarPalette = [
@@ -203,6 +218,42 @@
 								<div class="flex-1 min-w-0">
 									<div class="text-sm font-bold text-slate-800">在线小队</div>
 									<div class="text-[11px] text-slate-400 tabular-nums">{{ props.onlineCount }} 人正在画布中</div>
+								</div>
+							</button>
+
+							<!-- Plugin-Contributed Header Menu Items (placement: "header-menu") -->
+							<button
+								v-for="item in props.headerPluginItems || []"
+								:key="item.pluginId + ':' + item.id"
+								:data-apg-toolbar-item="item.pluginId + ':' + item.id"
+								:data-apg-command="item.kind === 'command' && item.command ? item.pluginId + ':' + item.command : undefined"
+								type="button"
+								@click="props.onRunHeaderPlugin?.(item)"
+								class="flex items-center gap-3 w-full p-2.5 rounded-xl hover:bg-sky-50/75 group text-left transition-colors cursor-pointer"
+							>
+								<div class="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 border border-sky-100 flex items-center justify-center group-hover:bg-sky-100 transition-colors shrink-0">
+									<component v-if="resolveHeaderPluginIcon(item.icon)" :is="resolveHeaderPluginIcon(item.icon)" class="w-4 h-4" />
+									<span v-else class="text-sm leading-none">{{ item.icon || '✨' }}</span>
+								</div>
+								<div class="flex-1 min-w-0">
+									<div class="text-sm font-bold text-slate-800 truncate">{{ item.label }}</div>
+									<div class="text-[11px] text-slate-400 truncate">{{ item.description || item.pluginName }}</div>
+								</div>
+							</button>
+
+							<button
+								v-if="props.onOpenPlugins && (props.pluginCount ?? 0) > 0"
+								type="button"
+								data-testid="header-open-plugins"
+								@click="props.onOpenPlugins"
+								class="flex items-center gap-3 w-full p-2.5 rounded-xl hover:bg-pink-50/75 group text-left transition-colors cursor-pointer"
+							>
+								<div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500/15 to-pink-500/15 text-pink-600 border border-pink-100 flex items-center justify-center group-hover:from-indigo-500/20 group-hover:to-pink-500/20 transition-colors shrink-0">
+									<Sparkles class="w-4 h-4" />
+								</div>
+								<div class="flex-1 min-w-0">
+									<div class="text-sm font-bold text-slate-800">插件百宝箱</div>
+									<div class="text-[11px] text-slate-400 tabular-nums">开关管理与扩展 · {{ props.pluginCount }} 个已装载</div>
 								</div>
 							</button>
 

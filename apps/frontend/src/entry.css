@@ -3145,9 +3145,59 @@
   animation: af-shimmer-slide 1.4s ease-in-out infinite;
 }
 
-/* Room Chrome Reveal after Focus Pull */
+/* Room Chrome Choreographed Reveal after Curtain Lifts */
+.af-room-chrome-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .af-room-chrome-pop {
-  animation: af-chrome-reveal 260ms var(--entry-ease) both;
+  animation: af-chrome-reveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.af-chrome-enter-top {
+  animation: af-chrome-from-top 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.af-chrome-enter-bottom {
+  animation: af-chrome-from-bottom 460ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
+.af-chrome-enter-bottom-left {
+  animation: af-chrome-from-bottom-left 440ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both;
+}
+
+@keyframes af-chrome-from-top {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes af-chrome-from-bottom {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes af-chrome-from-bottom-left {
+  0% {
+    opacity: 0;
+    transform: translate(-12px, 20px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
 }
 
 @keyframes af-signboard-drop {

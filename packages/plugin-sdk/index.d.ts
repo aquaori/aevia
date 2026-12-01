@@ -1,5 +1,6 @@
 /** APG API 1. Types only; the host injects the global apg object into QuickJS. */
-export type DownloadMime = "application/json" | "text/plain" | "text/csv";
+export type DownloadMime = "application/json" | "text/plain" | "text/csv" | "text/markdown";
+export type CanvasExportStyle = "raw" | "transparent" | "studio-card" | "blueprint" | "studio-dialog";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Shape = "rectangle" | "rounded-rectangle" | "ellipse" | "line" | "arrow";
 export interface ShapeRequest {
@@ -63,7 +64,11 @@ export type ApgApiVersion = 1;
 export type ApgManifestVersion = 1 | 2;
 export type ApgScope = "system" | "user";
 /** `scene.write` and `storage.shared` are refused for `user` scope. */
-export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "ui.download" | "storage.shared";
+export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "ui.download" | "storage.shared" | "realtime.ephemeral";
+export type ApgEphemeralPayload =
+  | { kind: "reaction-burst"; emoji: string; count?: number }
+  | { kind: "cursor-chat"; text: string; ttlMs?: number }
+  | { kind: "overlay-mode"; mode: "none" | "laser" | "spotlight" | "cursor-chat-input" };
 export type ApgBrushBase = "pen" | "pencil" | "highlighter";
 
 export interface ApgCommandContribution {
@@ -96,6 +101,28 @@ export interface ApgContributes {
   palettes?: ApgPaletteContribution[];
   brushes?: ApgBrushContribution[];
   commands?: ApgCommandContribution[];
+  toolbarItems?: ApgToolbarItemContribution[];
+}
+
+export interface ApgToolbarActionContribution {
+  command: string;
+  label?: string;
+  description?: string;
+  icon?: string;
+  tone?: "default" | "accent" | "danger";
+}
+
+export interface ApgToolbarItemContribution {
+  id: string;
+  label: string;
+  placement: "dock" | "more" | "header-menu";
+  kind: "command" | "popover" | "modal";
+  icon?: string;
+  command?: string;
+  title?: string;
+  description?: string;
+  layout?: "list" | "grid";
+  items?: ApgToolbarActionContribution[];
 }
 
 export interface ApgToolContribution {
@@ -146,9 +173,13 @@ export interface PluginAPI {
    * text/csv, and the body to 64 KiB.
    */
   download(file: { name: string; mime: DownloadMime; text: string }): void;
+  /** Ask the host to render and download the current canvas (raw, transparent, studio-card, or blueprint). */
+  exportCanvas(options: { style: CanvasExportStyle }): void;
   /** Draw 1..8 native shapes. A bundle is committed under one host history group, so a single
    * undo removes the whole template; every element is an ordinary scene operation. */
   /** Insert 1..8 native elements as one undo group. */
   mutate(request: MutateRequest | MutateRequest[]): void;
+  /** Broadcast a non-persisted realtime overlay effect (reactions, cursor chat, laser/spotlight mode). */
+  broadcastEphemeral(payload: ApgEphemeralPayload): void;
 }
 declare global { const apg: PluginAPI; }

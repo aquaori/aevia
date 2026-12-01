@@ -1,0 +1,73 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.cursor-reactions",
+  "name": "光标气泡与表情礼花",
+  "version": "1.0.0",
+  "scope": "user",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral",
+    "ui.preview"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "chat",
+        "label": "光标气泡",
+        "shortcut": "Alt+Shift+6"
+      },
+      {
+        "id": "burst-celebrate",
+        "label": "喷射庆祝礼花 🎉",
+        "shortcut": "Alt+Shift+7"
+      },
+      {
+        "id": "burst-fire",
+        "label": "喷射热火点赞 🔥",
+        "shortcut": "Alt+Shift+8"
+      },
+      {
+        "id": "burst-love",
+        "label": "喷射爱心礼花 ❤️",
+        "shortcut": "Alt+Shift+9"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "cursor-chat-tool",
+        "label": "光标气泡",
+        "description": "在光标旁发送即时对话泡（快捷键 /）",
+        "placement": "more",
+        "kind": "command",
+        "icon": "💬",
+        "command": "chat"
+      },
+      {
+        "id": "reactions-tray",
+        "label": "表情礼花",
+        "placement": "more",
+        "kind": "popover",
+        "icon": "🎉",
+        "layout": "grid",
+        "items": [
+          {
+            "command": "burst-celebrate",
+            "label": "庆祝礼花",
+            "icon": "🎉"
+          },
+          {
+            "command": "burst-fire",
+            "label": "燃起来",
+            "icon": "🔥"
+          },
+          {
+            "command": "burst-love",
+            "label": "比心赞",
+            "icon": "❤️"
+          }
+        ]
+      }
+    ]
+  }
+}

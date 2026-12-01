@@ -26,8 +26,14 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
   let disabled = false;
   let late: Awaited<ReturnType<typeof openRoomPage>> | undefined;
   try {
-    for (const client of [a,b]) await client.page.getByTestId("apg-panel").locator("summary").click();
+    const ensurePluginMenuOpen = async (client: typeof a) => {
+      const cmdBtn = client.page.locator("[data-apg-command]").first();
+      if (!(await cmdBtn.isVisible().catch(() => false))) {
+        await client.page.getByRole("button", { name: "扩展互动工具", exact: true }).click({ timeout: 20000 });
+      }
+    };
     const run = async (client: typeof a, id: string, text: string) => {
+      await ensurePluginMenuOpen(client);
       await client.page.locator('[data-apg-command="' + id + '"]').click({timeout:20000});
       await client.page.getByTestId("apg-panel").getByRole("status").filter({hasText:text}).waitFor({timeout:15000});
     };
@@ -101,6 +107,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const beforeNote = await captureCanvasSample(b.page, noteRoi);
     await run(a,"aevia.note-template:insert","Note inserted");
     await waitForCanvasChange(b.page, beforeNote, {roi: noteRoi, timeoutMs: 15000});
+    await ensurePluginMenuOpen(b);
     await b.page.locator('[data-apg-command="aevia.scene-inspector:inspect"]').click({timeout:20000});
     const counted = b.page.getByTestId("apg-panel").getByRole("status").filter({hasText:/Visible elements: \d+/});
     await counted.waitFor({timeout:15000});
@@ -137,6 +144,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     };
     await Promise.all([waitImage(a),waitImage(b)]);
     if(batchFrames<5)throw new Error("Plugin templates did not use atomic batches");
+    await ensurePluginMenuOpen(a);
     cli("disable","aevia.shape-template");
     disabled = true;
     const insertButton = a.page.locator('[data-apg-command="aevia.shape-template:insert"]');
@@ -144,6 +152,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     // Re-enabling must reach an already open room through the catalog poll, not only a
     // fresh page load; otherwise a deployer's change would need every client to reload.
     cli("enable","aevia.shape-template");
+    await ensurePluginMenuOpen(a);
     await insertButton.waitFor({state:"visible",timeout:30000});
     // Leave it disabled for the late joiner: history must replay without the plugin.
     cli("disable","aevia.shape-template");
@@ -159,7 +168,6 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
       await saveCanvasPng(late.page,path.join(replayDir,"replay.png"));
       throw new Error(`APG history requires disabled plugin: pixel difference ${replay.diffRatio}`);
     }
-    await late.page.getByTestId("apg-panel").locator("summary").click();
     await run(late,"aevia.shared-counter:read","Counter: 1");
     return {status:"passed",failureType:"none",metrics:{diffRatio:diff.diffRatio,replayDiffRatio:replay.diffRatio,inkDiffRatio:inkDiff.diffRatio,batchFrames},artifacts:[]};
   } catch (error) {

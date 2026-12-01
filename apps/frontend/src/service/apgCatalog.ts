@@ -5,7 +5,7 @@ import { resolveStickerAsset } from "../scene/stickerAssets";
 
 export type ApgScope = "system" | "user";
 export type ApgBrushBase = "pen" | "pencil" | "highlighter";
-export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "ui.download" | "storage.shared";
+export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "ui.download" | "storage.shared" | "realtime.ephemeral";
 export interface ApgCommandContribution { id: string; label: string; shortcut?: string; resource?: string }
 export interface ApgToolContribution { id: string; label: string; base: EditorTool; sticker?: string }
 export interface ApgToolView extends ApgToolContribution { pluginId: string; pluginName: string }
@@ -25,6 +25,44 @@ export interface ApgBrushContribution {
 	opacity?: number;
 }
 
+export type ApgToolbarPlacement = "dock" | "more" | "header-menu";
+export type ApgToolbarKind = "command" | "popover" | "modal";
+export type ApgToolbarLayout = "list" | "grid";
+export type ApgToolbarActionTone = "default" | "accent" | "danger";
+
+export interface ApgToolbarActionContribution {
+	command: string;
+	label?: string;
+	description?: string;
+	icon?: string;
+	tone?: ApgToolbarActionTone;
+}
+
+export interface ApgToolbarItemContribution {
+	id: string;
+	label: string;
+	placement: ApgToolbarPlacement;
+	kind: ApgToolbarKind;
+	icon?: string;
+	command?: string;
+	title?: string;
+	description?: string;
+	layout?: ApgToolbarLayout;
+	items?: ApgToolbarActionContribution[];
+}
+
+export interface ApgToolbarActionView extends ApgToolbarActionContribution {
+	label: string;
+	shortcut?: string;
+}
+
+export interface ApgToolbarItemView extends Omit<ApgToolbarItemContribution, "items"> {
+	pluginId: string;
+	pluginName: string;
+	scope: ApgScope;
+	items?: ApgToolbarActionView[];
+}
+
 export interface ApgManifest {
 	manifestVersion: 1 | 2;
 	id: string;
@@ -41,6 +79,7 @@ export interface ApgManifest {
 		brushes?: ApgBrushContribution[];
 		commands?: ApgCommandContribution[];
 		tools?: ApgToolContribution[];
+		toolbarItems?: ApgToolbarItemContribution[];
 	};
 }
 
@@ -82,7 +121,7 @@ const ID_PATTERN = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
-const PERMISSIONS: readonly string[] = ["scene.read", "scene.write", "ui.preview", "ui.download", "storage.shared"];
+const PERMISSIONS: readonly string[] = ["scene.read", "scene.write", "ui.preview", "ui.download", "storage.shared", "realtime.ephemeral"];
 const USER_PALETTE_STORAGE_PREFIX = "aevia.apg.palette.enabled.";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -120,12 +159,69 @@ const parseBrush = (value: unknown): ApgBrushContribution | null => {
 	};
 };
 
+const isIcon = (value: unknown): value is string =>
+	typeof value === "string" && value.trim().length > 0 && value.length <= 32;
+
+const parseToolbarAction = (value: unknown, commandIds: Set<string>): ApgToolbarActionContribution | null => {
+	if (!isRecord(value) || !hasOnlyKeys(value, ["command", "label", "description", "icon", "tone"])) return null;
+	if (typeof value.command !== "string" || !commandIds.has(value.command)) return null;
+	if (value.label !== undefined && !isLabel(value.label)) return null;
+	if (value.description !== undefined && !isLabel(value.description)) return null;
+	if (value.icon !== undefined && !isIcon(value.icon)) return null;
+	if (value.tone !== undefined && !["default", "accent", "danger"].includes(String(value.tone))) return null;
+	return {
+		command: value.command,
+		...(value.label !== undefined ? { label: value.label } : {}),
+		...(value.description !== undefined ? { description: value.description } : {}),
+		...(value.icon !== undefined ? { icon: value.icon } : {}),
+		...(value.tone !== undefined ? { tone: value.tone as ApgToolbarActionTone } : {}),
+	};
+};
+
+const parseToolbarItem = (value: unknown, commandIds: Set<string>): ApgToolbarItemContribution | null => {
+	if (!isRecord(value) || !hasOnlyKeys(value, ["id", "label", "placement", "kind", "icon", "command", "title", "description", "layout", "items"])) return null;
+	if (!isId(value.id) || !isLabel(value.label)) return null;
+	if (value.placement !== "dock" && value.placement !== "more" && value.placement !== "header-menu") return null;
+	if (value.kind !== "command" && value.kind !== "popover" && value.kind !== "modal") return null;
+	if (value.icon !== undefined && !isIcon(value.icon)) return null;
+	if (value.title !== undefined && !isLabel(value.title)) return null;
+	if (value.description !== undefined && !isLabel(value.description)) return null;
+	if (value.layout !== undefined && value.layout !== "list" && value.layout !== "grid") return null;
+	if (value.kind === "command") {
+		if (typeof value.command !== "string" || !commandIds.has(value.command) || value.items !== undefined) return null;
+		return {
+			id: value.id,
+			label: value.label,
+			placement: value.placement,
+			kind: value.kind,
+			command: value.command,
+			...(value.icon !== undefined ? { icon: value.icon } : {}),
+			...(value.title !== undefined ? { title: value.title } : {}),
+			...(value.description !== undefined ? { description: value.description } : {}),
+		};
+	}
+	if (value.command !== undefined || !Array.isArray(value.items) || value.items.length === 0 || value.items.length > 24) return null;
+	const parsedItems = value.items.map((item) => parseToolbarAction(item, commandIds));
+	if (parsedItems.some((item) => item === null)) return null;
+	return {
+		id: value.id,
+		label: value.label,
+		placement: value.placement,
+		kind: value.kind,
+		items: parsedItems as ApgToolbarActionContribution[],
+		...(value.icon !== undefined ? { icon: value.icon } : {}),
+		...(value.title !== undefined ? { title: value.title } : {}),
+		...(value.description !== undefined ? { description: value.description } : {}),
+		...(value.layout !== undefined ? { layout: value.layout } : {}),
+	};
+};
+
 const parseManifest = (value: unknown): ApgManifest | null => {
 	if (!isRecord(value) || !hasOnlyKeys(value, ["manifestVersion", "id", "name", "version", "scope", "contributes", "apiVersion", "permissions", "stateSchemaVersion", "main"])) return null;
 	if ((value.manifestVersion !== 1 && value.manifestVersion !== 2) || !isId(value.id) || !isLabel(value.name)) return null;
 	if (typeof value.version !== "string" || !VERSION_PATTERN.test(value.version)) return null;
 	if (value.scope !== "system" && value.scope !== "user") return null;
-	if (!isRecord(value.contributes) || !hasOnlyKeys(value.contributes, ["palettes", "brushes", "commands", "tools"])) return null;
+	if (!isRecord(value.contributes) || !hasOnlyKeys(value.contributes, ["palettes", "brushes", "commands", "tools", "toolbarItems"])) return null;
 	const tools = value.contributes.tools;
 	if (Array.isArray(tools) && tools.length && value.scope !== "system") return null;
 	const toolBases = ["cursor", "pen", "pencil", "highlighter", "eraser", "object-eraser", "line", "arrow", "rectangle", "rounded-rectangle", "ellipse", "text", "sticky", "sticker"];
@@ -157,6 +253,13 @@ const parseManifest = (value: unknown): ApgManifest | null => {
 	if (new Set(parsedPalettes.map((item) => item!.id)).size !== parsedPalettes.length) return null;
 	if (new Set(parsedBrushes.map((item) => item!.id)).size !== parsedBrushes.length) return null;
 
+	const toolbarItems = value.contributes.toolbarItems;
+	if (toolbarItems !== undefined && (value.manifestVersion !== 2 || !Array.isArray(toolbarItems) || toolbarItems.length > 16)) return null;
+	const commandIds = new Set(((commands as ApgCommandContribution[] | undefined) ?? []).map((c) => c.id));
+	const parsedToolbarItems = toolbarItems?.map((item) => parseToolbarItem(item, commandIds)) ?? [];
+	if (parsedToolbarItems.some((item) => item === null)) return null;
+	if (new Set(parsedToolbarItems.map((item) => item!.id)).size !== parsedToolbarItems.length) return null;
+
 	return {
 		manifestVersion: value.manifestVersion,
 		id: value.id,
@@ -172,6 +275,7 @@ const parseManifest = (value: unknown): ApgManifest | null => {
 			...(palettes !== undefined ? { palettes: parsedPalettes as ApgPaletteContribution[] } : {}),
 			...(brushes !== undefined ? { brushes: parsedBrushes as ApgBrushContribution[] } : {}),
 			...(commands !== undefined ? { commands: commands as ApgCommandContribution[] } : {}),
+			...(toolbarItems !== undefined ? { toolbarItems: parsedToolbarItems as ApgToolbarItemContribution[] } : {}),
 		},
 	};
 };
@@ -355,6 +459,9 @@ export interface ApgContributionIndex {
 	brushes: ApgBrushView[];
 	palettes: ApgPaletteView[];
 	commands: ApgCommandView[];
+	toolbarItems: ApgToolbarItemView[];
+	/** Commands not already placed by a plugin's own `toolbarItems` declaration. */
+	unassignedCommands: ApgCommandView[];
 	/**
 	 * `Alt+Shift+<digit>` bindings for the contributions the host accepts right
 	 * now. A `null` value means two or more enabled plugins claim the same
@@ -375,16 +482,47 @@ export const buildApgContributionIndex = (
 	owner = ""
 ): ApgContributionIndex => {
 	const commands: ApgCommandView[] = [];
+	const toolbarItems: ApgToolbarItemView[] = [];
+	const pluginsWithToolbarItems = new Set<string>();
 	const shortcuts = new Map<string, ApgShortcutBinding | null>();
 	for (const { manifest } of catalog.plugins) {
 		if (!isEnabled(manifest.id)) continue;
+		const cmdMap = new Map<string, ApgCommandContribution>();
 		for (const command of manifest.contributes.commands ?? []) {
+			cmdMap.set(command.id, command);
 			commands.push({ ...command, pluginId: manifest.id, pluginName: manifest.name, scope: manifest.scope });
 			if (!command.shortcut) continue;
 			const binding: ApgShortcutBinding = { pluginId: manifest.id, command: command.id, label: command.label };
 			shortcuts.set(command.shortcut, shortcuts.has(command.shortcut) ? null : binding);
 		}
+		if (manifest.contributes.toolbarItems?.length) {
+			pluginsWithToolbarItems.add(manifest.id);
+		}
+		for (const item of manifest.contributes.toolbarItems ?? []) {
+			if (item.kind === "command" && item.command) {
+				const { items: _ignored, ...rest } = item;
+				void _ignored;
+				toolbarItems.push({ ...rest, pluginId: manifest.id, pluginName: manifest.name, scope: manifest.scope });
+			} else if (item.items?.length) {
+				const resolvedItems: ApgToolbarActionView[] = item.items.map((action) => {
+					const cmd = cmdMap.get(action.command);
+					return {
+						...action,
+						label: action.label ?? cmd?.label ?? action.command,
+						...(cmd?.shortcut ? { shortcut: cmd.shortcut } : {}),
+					};
+				});
+				toolbarItems.push({
+					...item,
+					pluginId: manifest.id,
+					pluginName: manifest.name,
+					scope: manifest.scope,
+					items: resolvedItems,
+				});
+			}
+		}
 	}
+	const unassignedCommands = commands.filter((cmd) => !pluginsWithToolbarItems.has(cmd.pluginId));
 	return {
 		tools: catalog.plugins.filter(plugin => isEnabled(plugin.manifest.id)).flatMap(({ manifest }) =>
 			(manifest.contributes.tools ?? []).map(tool => ({ ...tool, pluginId: manifest.id, pluginName: manifest.name }))),
@@ -396,6 +534,8 @@ export const buildApgContributionIndex = (
 		// removes the plugin from the catalog entirely.
 		palettes: buildApgPaletteViews(catalog, owner),
 		commands,
+		toolbarItems,
+		unassignedCommands,
 		shortcuts,
 	};
 };

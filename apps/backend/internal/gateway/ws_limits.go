@@ -1,12 +1,19 @@
 package gateway
 
-import "collaborative-whiteboard/apps/backend/internal/domain"
+import (
+	"encoding/json"
+
+	"collaborative-whiteboard/apps/backend/internal/domain"
+)
 
 // validateIncomingBinary enforces payload limits for decoded binary frames.
 // The decoder yields []domain.Point rather than the []any that JSON produces, so
 // the point count is read through a type-aware helper.
 func (c *wsClient) validateIncomingBinary(typ string, data map[string]any) bool {
 	switch typ {
+	case "apg-ephemeral":
+		encoded, err := json.Marshal(data)
+		return err == nil && len(encoded) <= 2048
 	case "cmd-update", "cmd-stop":
 		return decodedPointCount(data["points"]) <= c.maxPointsPerUpdate()
 	case "cmd-start", "push-cmd":
@@ -34,6 +41,9 @@ func decodedPointCount(value any) int {
 
 func (c *wsClient) validateIncoming(typ string, data map[string]any) bool {
 	switch typ {
+	case "apg-ephemeral":
+		encoded, err := json.Marshal(data)
+		return err == nil && len(encoded) <= 2048
 	case "cmd-update", "cmd-stop":
 		return len(pointsFromIncoming(data["points"])) <= c.maxPointsPerUpdate()
 	case "cmd-batch-move":

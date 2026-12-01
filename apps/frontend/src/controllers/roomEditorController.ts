@@ -5,7 +5,7 @@ import type { InteractionMode, TransformAnimState } from "../states/roomInteract
 import { useRoomSessionEmitHook } from "../service/roomSessionContext";
 
 type Tool = EditorTool;
-type ActiveMenu = "pen" | "eraser" | "color" | "more" | null;
+type ActiveMenu = "pen" | "eraser" | "color" | "more" | "plugins" | null;
 
 interface PointerControllerLike {
 	setTool: (tool: Tool) => void;

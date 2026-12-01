@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.poll-voting",
+  "name": "顶部选项投票",
+  "version": "1.0.0",
+  "scope": "system",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "poll-setup",
+        "label": "发起选项投票"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "option-poll",
+        "label": "选项投票",
+        "description": "设置主题与多个候选选项，投后实时揭晓各选项占比",
+        "placement": "more",
+        "kind": "command",
+        "icon": "📊",
+        "command": "poll-setup"
+      }
+    ]
+  }
+}

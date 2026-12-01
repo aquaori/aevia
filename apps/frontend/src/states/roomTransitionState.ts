@@ -1,5 +1,6 @@
-// File role: cross-route stagehand room-entry transition state machine (clearing -> hanging -> focusing -> idle).
-import { computed, ref } from "vue";
+// File role: cross-route room-entry transition state machine (clearing -> hanging with parallel live replay -> focusing -> idle).
+import { computed, ref, shallowRef } from "vue";
+import type { Command } from "@collaborative-whiteboard/shared";
 import { labEnabled } from "../instrumentation/labMarks";
 
 export type RoomTransitionPhase = "idle" | "clearing" | "hanging" | "focusing";
@@ -14,16 +15,21 @@ export interface RoomTransitionOptions {
 }
 
 export const STAGE_MESSAGES = [
-	"幕后小队正在铺展新画纸…",
-	"正在把工具栏对齐摆到桌面中央…",
-	"画笔已削尖，马上就能开画！",
+	"正在重演画布创作轨迹…",
+	"同步房间内容与画笔状态…",
+	"即将进入协作画布…",
+] as const;
+
+export const SYNC_WAIT_MESSAGES = [
+	"回放已就绪，正在等待最终同步…",
+	"正在校验协作状态，马上就好…",
 ] as const;
 
 export const CLEAR_STAGE_MS = 260;
 export const MIN_HANGING_MS = 1200;
-export const FOCUS_PULL_MS = 360;
+export const FOCUS_PULL_MS = 380;
 export const STEP_ROTATE_MS = 850;
-export const REVEAL_BADGE_MS = 480;
+export const REVEAL_BADGE_MS = 650;
 
 const detectReducedMotion = (): boolean => {
 	if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -43,13 +49,20 @@ export const createRoomTransitionController = () => {
 	const stageStepIndex = ref(0);
 	const justRevealed = ref(false);
 	const isReducedMotion = ref(detectReducedMotion());
+	const isSceneReady = ref(false);
+	const replayActive = ref(false);
+	const replayFinished = ref(true);
+	const replayCommands = shallowRef<Command[]>([]);
+	const replayPageId = ref(0);
 
 	const isClearingStage = computed(() => phase.value === "clearing");
 	const isCurtainVisible = computed(() => phase.value === "hanging" || phase.value === "focusing");
 	const isFocusingOut = computed(() => phase.value === "focusing");
+	const isWaitingForFinalSync = computed(() => phase.value === "hanging" && replayActive.value && replayFinished.value && !isSceneReady.value);
 
 	let hangStartedAt = 0;
 	let sceneReady = false;
+	let minHangElapsed = false;
 	let clearTimer: ReturnType<typeof setTimeout> | null = null;
 	let hangMinTimer: ReturnType<typeof setTimeout> | null = null;
 	let focusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -132,6 +145,11 @@ export const createRoomTransitionController = () => {
 	): Promise<void> => {
 		clearTimers();
 		sceneReady = false;
+		minHangElapsed = false;
+		isSceneReady.value = false;
+		replayActive.value = false;
+		replayFinished.value = true;
+		replayCommands.value = [];
 		justRevealed.value = false;
 		targetRoomId.value = "";
 		targetRoomName.value = "";
@@ -157,6 +175,10 @@ export const createRoomTransitionController = () => {
 	const notifyRoomMounted = (meta?: RoomTransitionMeta, options?: RoomTransitionOptions) => {
 		applyMeta(meta);
 		sceneReady = false;
+		minHangElapsed = false;
+		isSceneReady.value = false;
+		replayActive.value = false;
+		replayFinished.value = true;
 
 		if (phase.value === "idle" || phase.value === "clearing") {
 			if (clearTimer !== null) {
@@ -174,6 +196,27 @@ export const createRoomTransitionController = () => {
 
 	const updateRoomMeta = (meta?: RoomTransitionMeta) => {
 		applyMeta(meta);
+	};
+
+	const updateReplayCommands = (commands: Command[], pageId: number) => {
+		replayCommands.value = commands;
+		replayPageId.value = pageId;
+	};
+
+	const maybeReveal = () => {
+		if (phase.value !== "hanging") return;
+		if (!sceneReady || !minHangElapsed || !replayFinished.value) return;
+		triggerFocusReveal();
+	};
+
+	const notifyReplayStarted = () => {
+		replayActive.value = true;
+		replayFinished.value = false;
+	};
+
+	const notifyReplayCompleted = () => {
+		replayFinished.value = true;
+		maybeReveal();
 	};
 
 	const triggerFocusReveal = () => {
@@ -202,6 +245,7 @@ export const createRoomTransitionController = () => {
 
 	const notifyRoomSceneReady = (options?: RoomTransitionOptions) => {
 		sceneReady = true;
+		isSceneReady.value = true;
 		if (phase.value === "idle") return;
 
 		if (shouldSkipMotion(options)) {
@@ -218,20 +262,25 @@ export const createRoomTransitionController = () => {
 
 		if (hangMinTimer !== null) clearTimeout(hangMinTimer);
 		if (remaining === 0) {
-			triggerFocusReveal();
+			minHangElapsed = true;
+			maybeReveal();
 			return;
 		}
 		hangMinTimer = setTimeout(() => {
 			hangMinTimer = null;
-			if (sceneReady && phase.value === "hanging") {
-				triggerFocusReveal();
-			}
+			minHangElapsed = true;
+			maybeReveal();
 		}, remaining);
 	};
 
 	const abortRoomTransition = () => {
 		clearTimers();
 		sceneReady = false;
+		minHangElapsed = false;
+		isSceneReady.value = false;
+		replayActive.value = false;
+		replayFinished.value = true;
+		replayCommands.value = [];
 		phase.value = "idle";
 		justRevealed.value = false;
 	};
@@ -247,12 +296,19 @@ export const createRoomTransitionController = () => {
 		stageStepIndex,
 		justRevealed,
 		isReducedMotion,
+		isSceneReady,
+		isWaitingForFinalSync,
+		replayCommands,
+		replayPageId,
 		isClearingStage,
 		isCurtainVisible,
 		isFocusingOut,
 		beginRoomEntryTransition,
 		notifyRoomMounted,
 		updateRoomMeta,
+		updateReplayCommands,
+		notifyReplayStarted,
+		notifyReplayCompleted,
 		notifyRoomSceneReady,
 		abortRoomTransition,
 		handleRoomUnmounted,

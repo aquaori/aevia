@@ -146,6 +146,11 @@ are the reference implementations:
 | `note-template` | system | `scene.write` + `ui.preview`, `sticky.create` + `text.create` in one bundle: a native note and caption, `Alt+Shift+5` |
 | `shared-counter` | system | `storage.shared` + `ui.preview`, revision CAS |
 | `scene-export` | user | `scene.read` + `ui.download` + `ui.preview`: reads the bounded snapshot, hands inert text to the host and triggers a JSON download, `Alt+Shift+4` |
+| `cursor-reactions` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: live cursor chat bubbles (`/`) and continuous emoji reaction spray brush |
+| `laser-pointer` | system | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: 1.4s rainbow laser trail and clean spotlight ring |
+| `studio-timer` | system | `realtime.ephemeral` + `toolbarItems`: customizable hanging countdown plaque and dynamic dot-voting tool |
+| `poll-voting` | system | `realtime.ephemeral` + `toolbarItems`: top-bar blind-until-voted multi-option room poll |
+| `studio-export` | user | `ui.download` + `toolbarItems` (`header-menu`): interactive Export Studio modal with live preview, crop region, and multi-page ZIP |
 
 Guidelines that follow from the validator and broker:
 

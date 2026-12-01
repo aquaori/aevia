@@ -1,7 +1,7 @@
 // File role: controls modal and panel visibility for shortcuts, members, overview, and menus.
 import type { Ref } from "vue";
 
-type ActiveMenu = "pen" | "eraser" | "color" | "more" | null;
+type ActiveMenu = "pen" | "eraser" | "color" | "more" | "plugins" | null;
 
 interface RoomPanelControllerOptions {
 	activeMenu: Ref<ActiveMenu>;

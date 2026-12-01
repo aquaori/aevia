@@ -604,6 +604,16 @@
 			]
 		},
 		{
+			"id": "ws.apg-ephemeral",
+			"kind": "ws",
+			"surface": "apg-ephemeral",
+			"state": "partial",
+			"oracle": "Bounded APG ephemeral overlay payloads (cursor chat, reaction bursts, laser, spotlight) are broadcast to peers without persisting scene mutations.",
+			"evidence": [
+				"go:TestApgEphemeralPermissionAndSizeLimit"
+			]
+		},
+		{
 			"id": "ws.member-list",
 			"kind": "ws",
 			"surface": "get-member-list",

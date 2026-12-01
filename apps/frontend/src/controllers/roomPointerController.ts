@@ -89,7 +89,7 @@ interface RoomPointerControllerOptions {
 	productPreview: Ref<ProductPreviewState | null>;
 	canvasCursor: Ref<string>;
 	transformAnim: Ref<TransformAnimState | null>;
-	activeMenu: Ref<"pen" | "eraser" | "color" | "more" | null>;
+	activeMenu: Ref<"pen" | "eraser" | "color" | "more" | "plugins" | null>;
 	commands: Ref<Command[]>;
 	commandMap: Map<string, Command>;
 	lastXRef: Ref<number>;
@@ -1098,6 +1098,10 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 	};
 
 	const startDrawing = async (e: PointerEvent) => {
+		if (options.activeMenu.value !== null) {
+			options.activeMenu.value = null;
+			return;
+		}
 		if (options.canUseTool && !options.canUseTool(options.currentTool.value)) return;
 		if (!canvasRef.value) return;
 		if (options.isDrawing.value) return;

@@ -14,7 +14,7 @@ interface LocalCommandServiceLike {
 
 interface RoomCommandControllerOptions {
 	localCommandService: LocalCommandServiceLike;
-	activeMenu: Ref<"pen" | "eraser" | "color" | "more" | null>;
+	activeMenu: Ref<"pen" | "eraser" | "color" | "more" | "plugins" | null>;
 }
 
 export const createRoomCommandController = (options: RoomCommandControllerOptions) => {
