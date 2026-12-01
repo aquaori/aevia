@@ -1,6 +1,6 @@
 <!-- File role: toolbar UI plus local toolbar-only interactions like dragging, sliders, and color picking. -->
 <script setup lang="ts">
-	import { ref, onMounted, onUnmounted } from "vue";
+	import { computed, ref, onMounted, onUnmounted } from "vue";
 	import {
 		Pencil,
 		Eraser,
@@ -24,31 +24,11 @@
 		Shapes,
 	} from "lucide-vue-next";
 	import type { EditorTool, StrokePattern } from "@collaborative-whiteboard/shared";
-	import type { ApgBrushView, ApgPaletteView } from "../service/apgCatalog";
+	import type { ApgBrushView, ApgPaletteView, ApgToolView } from "../service/apgCatalog";
 	import { builtinToolRegistry } from "../scene/toolRegistry";
-	import { stickerAssets } from "../scene/stickerAssets";
+	import { resolveStickerAsset } from "../scene/stickerAssets";
 	type Tool = EditorTool;
 	type ActiveMenu = "pen" | "eraser" | "color" | "more" | null;
-	const penTools = builtinToolRegistry.list().filter((tool) => tool.inputMode === "freehand").map((tool) => ({ ...tool, id: tool.id as Tool }));
-	const moreTools = [
-		...builtinToolRegistry.list().filter((tool) => ["shape", "text"].includes(tool.inputMode)).map((tool) => ({ id: tool.id as Tool, label: tool.label, sticker: "" })),
-		...builtinToolRegistry.list().filter((tool) => tool.id === "object-eraser").map((tool) => ({ id: tool.id as Tool, label: tool.label, sticker: "" })),
-		...stickerAssets.map((asset) => ({ id: "sticker" as const, label: asset.label, sticker: asset.value })),
-	];
-	const COLORS = [
-		"#000000",
-		"#ef4444",
-		"#f97316",
-		"#fbbf24",
-		"#84cc16",
-		"#22c55e",
-		"#06b6d4",
-		"#3b82f6",
-		"#6366f1",
-		"#a855f7",
-		"#ec4899",
-		"#ffffff",
-	] as const;
 
 	const props = defineProps<{
 		activeMenu: ActiveMenu;
@@ -59,6 +39,8 @@
 		currentSticker: string;
 		apgPalettes?: ApgPaletteView[];
 		apgBrushes?: ApgBrushView[];
+		apgTools?: ApgToolView[];
+		activateApgTool?: (tool: ApgToolView) => void;
 		isFullscreen: boolean;
 		isToolbarCollapsed: boolean;
 		toggleFullscreen: () => void;
@@ -76,6 +58,10 @@
 		setSizePreview: (visible: boolean) => void;
 		onToggleCollapsed: (collapsed: boolean) => void;
 	}>();
+
+	const penTools = computed(() => (props.apgTools ?? []).filter(tool => builtinToolRegistry.get(tool.base)?.inputMode === "freehand"));
+	const moreTools = computed(() => (props.apgTools ?? []).filter(tool => !["cursor", "eraser"].includes(tool.base) && builtinToolRegistry.get(tool.base)?.inputMode !== "freehand")
+		.map(tool => ({ ...tool, contribution: tool, stickerValue: tool.sticker ? resolveStickerAsset(tool.sticker, 1)!.value : "" })));
 
 	const THUMB_WIDTH = 56;
 	const PADDING = 4;
@@ -237,10 +223,11 @@
 							<div class="grid grid-cols-3 gap-1 mb-3">
 								<button
 									v-for="tool in penTools"
-									:key="tool.id"
-									@click="props.setTool(tool.id)"
+									:data-apg-tool="tool.pluginId + ':' + tool.id"
+									:key="tool.pluginId + tool.id"
+									@click="props.activateApgTool?.(tool)"
 									class="rounded-lg px-2 py-2 text-xs font-medium transition-colors"
-									:class="props.currentTool === tool.id ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50'"
+									:class="props.currentTool === tool.base ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50'"
 								>{{ tool.label }}</button>
 							</div>
 								<div v-if="props.apgBrushes?.length" class="mb-3 border-t border-slate-100 pt-2">
@@ -275,6 +262,7 @@
 						</div>
 					</transition>
 					<button
+						v-if="penTools.length"
 						@click="props.toggleMenu('pen')"
 						title="画笔工具"
 						aria-label="画笔工具"
@@ -347,6 +335,7 @@
 						</div>
 					</transition>
 					<button
+						v-if="props.apgTools?.some(tool => tool.base === 'eraser')"
 						@click="props.toggleMenu('eraser')"
 						class="p-2 hmd:p-3 cursor-pointer rounded-xl transition-all relative z-10"
 						:class="
@@ -375,18 +364,20 @@
 							<div class="grid grid-cols-4 gap-1">
 								<button
 								v-for="item in moreTools"
-								:key="item.id + item.sticker"
-								@click="item.id === 'sticker' ? props.setSticker(item.sticker) : props.setTool(item.id)"
+								:data-apg-tool="item.pluginId + ':' + item.id"
+								:key="item.pluginId + item.id"
+								@click="props.activateApgTool?.(item.contribution)"
 								class="flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-[10px] font-medium transition-colors"
-								:class="props.currentTool === item.id && (item.id !== 'sticker' || props.currentSticker === item.sticker) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50'"
+								:class="props.currentTool === item.base && (item.base !== 'sticker' || props.currentSticker === item.stickerValue) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50'"
 							>
-								<Minus v-if="item.id === 'line'" class="w-4 h-4" />
-								<ArrowUpRight v-else-if="item.id === 'arrow'" class="w-4 h-4" />
-								<Square v-else-if="item.id === 'rectangle' || item.id === 'rounded-rectangle'" class="w-4 h-4" />
-								<Circle v-else-if="item.id === 'ellipse'" class="w-4 h-4" />
-								<Type v-else-if="item.id === 'text'" class="w-4 h-4" />
-								<StickyNote v-else-if="item.id === 'sticky'" class="w-4 h-4" />
-								<span v-else-if="item.id === 'sticker'" class="text-base leading-4">{{ item.sticker }}</span>
+								<MousePointer2 v-if="item.base === 'cursor'" class="w-4 h-4" />
+								<Minus v-else-if="item.base === 'line'" class="w-4 h-4" />
+								<ArrowUpRight v-else-if="item.base === 'arrow'" class="w-4 h-4" />
+								<Square v-else-if="item.base === 'rectangle' || item.base === 'rounded-rectangle'" class="w-4 h-4" />
+								<Circle v-else-if="item.base === 'ellipse'" class="w-4 h-4" />
+								<Type v-else-if="item.base === 'text'" class="w-4 h-4" />
+								<StickyNote v-else-if="item.base === 'sticky'" class="w-4 h-4" />
+								<span v-else-if="item.base === 'sticker'" class="text-base leading-4">{{ item.stickerValue }}</span>
 								<Eraser v-else class="w-4 h-4" />
 									<span>{{ item.label }}</span>
 								</button>
@@ -433,27 +424,9 @@
 							v-if="props.activeMenu === 'color'"
 								class="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 max-h-80 w-60 hmd:w-72 origin-bottom overflow-y-auto rounded-xl border border-white bg-white/95 p-2 hmd:p-3 shadow-xl backdrop-blur-sm"
 						>
-								<div class="grid grid-cols-6 gap-1.5 hmd:gap-2">
-									<button
-										v-for="c in COLORS"
-										:key="c"
-										@click="props.setColor(c)"
-										class="relative h-7 w-7 cursor-pointer rounded-full border border-slate-100 shadow-sm transition-transform hover:scale-110 hmd:h-8 hmd:w-8"
-										:style="{ backgroundColor: c }"
-								>
-									<div
-											v-if="props.currentColor === c"
-											class="absolute inset-0 flex items-center justify-center"
-										>
-											<div
-												class="w-2 h-2 hmd:w-2.5 hmd:h-2.5 bg-white rounded-full shadow-sm"
-												:class="{ 'bg-black': c === '#ffffff' }"
-											></div>
-										</div>
-									</button>
-								</div>
 								<div
 									v-for="palette in props.apgPalettes || []"
+									:data-apg-palette="palette.pluginId + ':' + palette.id"
 									:key="palette.pluginId + ':' + palette.id"
 									class="mt-2 border-t border-slate-100 pt-2"
 								>

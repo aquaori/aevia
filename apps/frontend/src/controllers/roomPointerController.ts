@@ -59,6 +59,7 @@ interface PendingStrokeStart {
 }
 
 interface RoomPointerControllerOptions {
+	canUseTool?: (tool: Tool) => boolean;
 	currentTool: Ref<Tool>;
 	currentColor: Ref<string>;
 	currentBrushOpacity: Ref<number | undefined>;
@@ -848,6 +849,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 	};
 
 	const setTool = (tool: Tool) => {
+		if (options.canUseTool && !options.canUseTool(tool)) return;
 		options.currentTool.value = tool;
 		options.canvasCursor.value = "default";
 
@@ -870,7 +872,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 
 	const setColor = (color: string) => {
 		options.currentColor.value = color;
-		if (options.currentTool.value === "eraser" || options.currentTool.value === "object-eraser") setTool("pen");
+		if (options.currentTool.value === "eraser" || options.currentTool.value === "object-eraser") setTool(options.canUseTool?.("pen") === false ? "cursor" : "pen");
 		if (ctx.value) {
 			const style = resolveStrokeStyle("pen", color);
 			ctx.value.strokeStyle = style.color;
@@ -881,6 +883,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 	};
 
 	const startDrawing = async (e: PointerEvent) => {
+		if (options.canUseTool && !options.canUseTool(options.currentTool.value)) return;
 		if (!canvasRef.value) return;
 		if (options.isDrawing.value) return;
 

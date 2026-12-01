@@ -1,11 +1,14 @@
 # Aevia-Plugin (APG)
 
 APG is the plugin system for the Aevia collaborative whiteboard. It lets a deployment
-extend the product with declarative UI contributions (color palettes, brush presets) and
+extend the product with declarative UI contributions (native tool choices, color palettes, brush presets) and
 with sandboxed JavaScript commands that can read a bounded scene snapshot, emit 1–8 native
 elements (shapes, text, sticky notes, archived images or semantic components) as one atomic undo group, read/write one
 room-scoped shared value, hand the user an inert text file to download, and show a short
 preview.
+
+Existing native tools now ship as six deployment-managed system plugins; see
+[native tools](native-tools.md) for the migration scope, administrator controls and host boundary.
 
 This directory describes the APG development and stability integration implementation.
 It describes implemented behavior only. Anything aspirational is

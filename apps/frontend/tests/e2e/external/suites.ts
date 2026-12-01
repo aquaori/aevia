@@ -45,6 +45,7 @@ import { caseKeyOf, isCaseSelected } from "./lab/select";
 import { runHistoryBackfill } from "./history-backfill";
 import { startConcurrencyDiagnostics } from "./concurrency-diagnostics";
 import { runApgBusiness } from "./apg-business";
+import { runNativePluginTools } from "./native-plugin-tools";
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -208,6 +209,11 @@ const optionalSampledCase = async (
 	isSelected(context, id, options.scale) ? [await runSampledCase(context, id, fn, options)] : [];
 
 const CASE_META: Record<string, { title: string; description: string; category: CaseCategory }> = {
+	[EXTERNAL_CASES.nativePluginTools.id]: {
+		title: "Native APG tools",
+		description: "通过部署CLI验证双游客工具停用、服务器拒绝伪造写入、历史回放和重新启用。",
+		category: "correctness",
+	},
 	[EXTERNAL_CASES.harnessHealth.id]: {
 		title: "Harness health",
 		description: "验证前端可访问、后端 create/join、WebSocket 握手、协议驱动远端绘制和 canvas ROI 外部观测链路。",
@@ -1296,6 +1302,7 @@ export const runCorrectnessFull = async (context: SuiteContext): Promise<CaseRes
 	...(await runCorrectnessSmoke(context)),
 	...(await optionalCase(context, EXTERNAL_CASES.historyBackfill.id, () => runHistoryBackfill(context))),
 	...(await optionalCase(context, EXTERNAL_CASES.apgBusiness.id, () => runApgBusiness(context))),
+	...(await optionalCase(context, EXTERNAL_CASES.nativePluginTools.id, () => runNativePluginTools(context))),
 	...(await optionalCase(context, EXTERNAL_CASES.concurrentCrossing.id, async () => {
 		const dir = artifactDir(context, EXTERNAL_CASES.concurrentCrossing.id);
 		const { users } = await createRoomWithUsers(context.config, ["CrossA", "CrossB"]);

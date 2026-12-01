@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "apg": "node scripts/go.mjs apg",
+    "apg:setup-native": "node scripts/setup-native-apg.mjs",
     "test:profile": "tsx tests/run-system.ts --profile-diagnostics",
     "dev": "node scripts/dev.mjs",
     "dev:frontend": "npm run dev --workspace @collaborative-whiteboard/frontend",

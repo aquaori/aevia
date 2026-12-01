@@ -77,6 +77,8 @@
 	import RoomTextEditor from "../components/RoomTextEditor.vue";
 	import ApgPanel from "../components/ApgPanel.vue";
 	import { createApgRuntime } from "../service/apgRuntime";
+	import { isNativeToolEnabled } from "../service/nativeToolPolicy";
+	import { resolveStickerAsset, stickerAssetByValue } from "../scene/stickerAssets";
 	import { compileApgSceneMutations } from "../service/apgSceneCompiler";
 	import { useLamportStore } from "../store/lamportStore";
 	import { v4 as apgUuid } from "uuid";
@@ -91,6 +93,7 @@
 			resolveApgBrushSelection,
 			watchApgPalettePreferences,
 			type ApgBrushView,
+			type ApgToolView,
 		} from "../service/apgCatalog";
 	import { acceptApgStateNotice } from "../service/apgStateNotice";
 	import { describeApgCommandError } from "../service/apgErrorText";
@@ -172,7 +175,7 @@
 		totalPages,
 		remoteCursors,
 	} = createRoomEditorState();
-		const apgCatalog = ref<ApgCatalog>({ version: 1, plugins: [] });
+	const apgCatalog = ref<ApgCatalog>({ version: 1, plugins: [] });
 	const apgBusy = ref("");
 	const apgPreview = ref<{ pluginId: string; text: string } | null>(null);
 	const apgStateRevisions = ref<Record<string, number>>({});
@@ -189,7 +192,10 @@
 		return buildApgContributionIndex(apgCatalog.value, apgEnabled, userId.value);
 	});
 	const apgPalettes = computed(() => apgContributionIndex.value.palettes);
-	const apgBrushes = computed(() => apgContributionIndex.value.brushes);
+	const apgBrushes = computed(() => apgContributionIndex.value.brushes.filter(brush => isNativeToolEnabled(apgCatalog.value, brush.base)));
+	const apgTools = computed(() => apgContributionIndex.value.tools.filter(tool => isNativeToolEnabled(apgCatalog.value, tool.base, tool.sticker)));
+	const canSelectTool = (tool: import("@collaborative-whiteboard/shared").EditorTool) =>
+		isNativeToolEnabled(apgCatalog.value, tool, stickerAssetByValue(currentSticker.value)?.key);
 
 	const commandStore = useCommandStore();
 	const textEditorRef = ref<InstanceType<typeof RoomTextEditor> | null>(null);
@@ -394,6 +400,7 @@
 
 	const roomPointerControllerRef = ref<ReturnType<typeof createRoomPointerController> | null>(null);
 	const roomEditorController = createRoomEditorController({
+		canSelectTool,
 		pointerController: roomPointerControllerRef,
 		currentTool,
 		currentColor,
@@ -405,10 +412,23 @@
 		selectionRect,
 		interactionMode,
 	});
+	const activateApgTool = (tool: ApgToolView) => {
+		if (!initialSceneReady.value || userStore.roomRole === "viewer" || isDrawing.value) return;
+		if (!apgTools.value.some(entry => JSON.stringify(entry) === JSON.stringify(tool))) return;
+		if (tool.sticker) currentSticker.value = resolveStickerAsset(tool.sticker, 1)!.value;
+		roomEditorController.setTool(tool.base);
+	};
+	watch([apgTools, apgBrushes], () => {
+		if (!canSelectTool(currentTool.value)) {
+			roomPointerControllerRef.value?.cancelLocalDrawing();
+			roomEditorController.setTool("cursor");
+		}
+	});
 	const activateApgBrush = (brush: ApgBrushView) => {
 		if (!initialSceneReady.value || userStore.roomRole === "viewer") return;
 		if (!isApgBrushCurrent(brush, apgBrushes.value)) return;
 		const selection = resolveApgBrushSelection(brush);
+		if (!canSelectTool(selection.base)) return;
 		roomEditorController.setTool(selection.base);
 		if (selection.color !== undefined) roomEditorController.setColor(selection.color);
 		if (selection.size !== undefined) currentSize.value = selection.size;
@@ -436,7 +456,7 @@
 		if (roomDisposed) return;
 		apgCatalog.value = catalog;
 		apgStateRevisions.value = {};
-		apgRuntime.reconcile(catalog);
+		apgRuntime.reconcile(apgCatalog.value);
 		apgPreview.value = null;
 		// A revoked preset must not retain privileged configuration. Native strokes
 		// already committed remain ordinary V2 operations and require no plugin.
@@ -470,6 +490,7 @@
 
 
 	const roomCollabTransport = createRoomCollabTransport({
+		onPluginDisabled: () => { void apgCatalogWatch?.refresh(); },
 		batchSceneUpdates: workerBridge.batchSceneUpdates,
 		onInitialSceneReady: () => { initialSceneReady.value = true; },
 		recoverRenderer: async () => {
@@ -735,6 +756,7 @@
 	});
 
 	roomPointerControllerRef.value = createRoomPointerController({
+		canUseTool: canSelectTool,
 		currentTool,
 		currentColor,
 		currentBrushOpacity,
@@ -1099,6 +1121,8 @@
 			:set-color="roomEditorController.setColor"
 				:apg-palettes="apgPalettes"
 				:apg-brushes="apgBrushes"
+				:apg-tools="apgTools"
+				:activate-apg-tool="activateApgTool"
 				:activate-apg-brush="activateApgBrush"
 				:toggle-apg-palette="toggleApgPalette"
 			:set-stroke-pattern="roomToolController.setStrokePattern"

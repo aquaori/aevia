@@ -9,12 +9,14 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"collaborative-whiteboard/apps/backend/internal/apg"
 	"collaborative-whiteboard/apps/backend/internal/config"
 	"collaborative-whiteboard/apps/backend/internal/protocol"
 	"collaborative-whiteboard/apps/backend/internal/room"
@@ -59,6 +61,7 @@ func newTestServerAtPathWithAPG(t *testing.T, dbPath, apgDir string) (*httptest.
 
 func newTestGatewayAtPathWithAPG(t *testing.T, dbPath, apgDir string) (http.Handler, func()) {
 	t.Helper()
+	seedNativeGatewayPlugins(t, apgDir)
 	cfg := config.Config{
 		APGDir:                 apgDir,
 		APGTrustPolicy:         "allow-unsigned",
@@ -124,6 +127,25 @@ func newTestGatewayAtPathWithAPG(t *testing.T, dbPath, apgDir string) (http.Hand
 	}
 	t.Cleanup(closeGateway)
 	return handler, closeGateway
+}
+
+func seedNativeGatewayPlugins(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"native-brushes", "native-shapes", "native-text", "native-stickers", "native-eraser", "native-palette"} {
+		dest := filepath.Join(dir, "aevia."+name+".apg")
+		if _, err := os.Stat(dest); err == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "disabled", "aevia."+name+".apg")); err == nil {
+			continue
+		}
+		if err := apg.PackPackage(filepath.Join("..", "..", "..", "..", "plugins", "official", name, "manifest.json"), dest); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 type apiResponse struct {

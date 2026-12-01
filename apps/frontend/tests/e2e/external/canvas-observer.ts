@@ -165,7 +165,7 @@ export const primaryCanvas = (page: Page) => page.locator("canvas").first();
 
 export const installCanvasObserver = ensureCanvasObserver;
 
-export const captureCanvasPng = async (page: Page, roi?: Roi) => {
+export const captureCanvasPng = async (page: Page, roi?: Roi, canvasOnly = false) => {
 	const canvas = primaryCanvas(page);
 	await canvas.waitFor({ timeout: 30000 });
 	const box = await canvas.boundingBox();
@@ -180,7 +180,9 @@ export const captureCanvasPng = async (page: Page, roi?: Roi) => {
 				height: roi.height,
 		  }
 		: box;
-	return page.screenshot({ clip });
+	// Screenshot still exercises the real compositor/OffscreenCanvas. Temporary visibility
+	// rules remove DOM controls covering the board without reading application internals.
+	return page.screenshot({ clip, style: canvasOnly ? "body * { visibility: hidden !important; } canvas { visibility: visible !important; }" : undefined });
 };
 
 export const captureVisibleScreenshotSample = async (page: Page, roi?: Roi): Promise<CanvasSample> => {
@@ -463,8 +465,8 @@ export const compareCanvasPages = async (
 	options: { diffPath?: string; threshold?: number } = {}
 ) => {
 	const [aBuffer, bBuffer] = await Promise.all([
-		captureCanvasPng(pageA),
-		captureCanvasPng(pageB),
+		captureCanvasPng(pageA, undefined, true),
+		captureCanvasPng(pageB, undefined, true),
 	]);
 	const a = decodePng(aBuffer);
 	const b = decodePng(bBuffer);

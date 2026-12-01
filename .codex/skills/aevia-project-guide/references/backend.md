@@ -146,3 +146,7 @@ Both commands run from the repo root and wrap `go vet ./...` / `go test ./...` i
 History ACK/cancel credit uses a separate bounded gateway token bucket in `rate_limiter.go`; never charge it to edit tokens. History streams pace blocks by at least 1 ms so valid credit remains below this budget. Default-limit testing is necessary: high-limit seed fixtures can hide stalled-credit retries.
 
 Forced user revocation in `notifyUserMessage` closes the target and calls `handleLeave` so history cancellation, peer membership and online-count updates share the normal departure path. Deleting the client before this path suppresses its departure broadcast.
+
+## Native tool policy
+
+`gateway/native_tool_policy.go` shares a 250 ms deployment catalog cache between sockets. `room/native_tool_policy.go` gates new native operations and component fallbacks in both individual and atomic batch paths, after durable retry identity handling. Every real gateway client receives the policy callback; disabling a package must reject forged JSON and binary appends, not only remove toolbar buttons. Historical snapshots and history controls remain available. Native package defaults must be explicitly installed by the deployment administrator; never silently re-enable them on startup.

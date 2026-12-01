@@ -97,6 +97,10 @@ func (a *Actor) handleCommandCreate(client ClientInfo, msg clientEventMessage) {
 		cmd.Set("roomSeq", roomSeq)
 		slog.Debug("room command", "room", a.roomID, "type", "clear", "page", pageID, "user", client.UserID)
 	} else {
+		if !nativeCommandEnabled(client, cmd) {
+			a.reject(client, msg.Type, "PLUGIN_DISABLED", "部署管理员已停用此工具插件。", cmd.ID())
+			return
+		}
 		if !a.persistCommand(client, msg.Type, cmd, mutationOptions{Barrier: true, UserID: client.UserID}) {
 			return
 		}

@@ -1,10 +1,14 @@
 // File role: declarative Aevia Plugin (APG) catalog client and browser-local palette preferences.
 import { apiUrl } from "../config/endpoints";
+import type { EditorTool } from "@collaborative-whiteboard/shared";
+import { resolveStickerAsset } from "../scene/stickerAssets";
 
 export type ApgScope = "system" | "user";
 export type ApgBrushBase = "pen" | "pencil" | "highlighter";
 export type ApgPermission = "scene.read" | "scene.write" | "ui.preview" | "ui.download" | "storage.shared";
 export interface ApgCommandContribution { id: string; label: string; shortcut?: string; resource?: string }
+export interface ApgToolContribution { id: string; label: string; base: EditorTool; sticker?: string }
+export interface ApgToolView extends ApgToolContribution { pluginId: string; pluginName: string }
 
 export interface ApgPaletteContribution {
 	id: string;
@@ -36,6 +40,7 @@ export interface ApgManifest {
 		palettes?: ApgPaletteContribution[];
 		brushes?: ApgBrushContribution[];
 		commands?: ApgCommandContribution[];
+		tools?: ApgToolContribution[];
 	};
 }
 
@@ -120,7 +125,14 @@ const parseManifest = (value: unknown): ApgManifest | null => {
 	if ((value.manifestVersion !== 1 && value.manifestVersion !== 2) || !isId(value.id) || !isLabel(value.name)) return null;
 	if (typeof value.version !== "string" || !VERSION_PATTERN.test(value.version)) return null;
 	if (value.scope !== "system" && value.scope !== "user") return null;
-	if (!isRecord(value.contributes) || !hasOnlyKeys(value.contributes, ["palettes", "brushes", "commands"])) return null;
+	if (!isRecord(value.contributes) || !hasOnlyKeys(value.contributes, ["palettes", "brushes", "commands", "tools"])) return null;
+	const tools = value.contributes.tools;
+	if (Array.isArray(tools) && tools.length && value.scope !== "system") return null;
+	const toolBases = ["cursor", "pen", "pencil", "highlighter", "eraser", "object-eraser", "line", "arrow", "rectangle", "rounded-rectangle", "ellipse", "text", "sticky", "sticker"];
+	if (tools !== undefined && (value.manifestVersion !== 2 || !Array.isArray(tools) || tools.length > 64 || !tools.every(tool =>
+		isRecord(tool) && hasOnlyKeys(tool, ["id", "label", "base", "sticker"]) && isId(tool.id) && isLabel(tool.label) && typeof tool.base === "string" && toolBases.includes(tool.base) &&
+		(tool.base === "sticker" ? typeof tool.sticker === "string" && !!resolveStickerAsset(tool.sticker, 1) : tool.sticker === undefined)
+	) || new Set(tools.map(tool => tool.id)).size !== tools.length)) return null;
 	const commands = value.contributes.commands;
 	const permissions = value.permissions;
 	if (value.manifestVersion === 1 && (value.apiVersion !== undefined || permissions !== undefined || value.stateSchemaVersion !== undefined || value.main !== undefined || commands !== undefined)) return null;
@@ -156,6 +168,7 @@ const parseManifest = (value: unknown): ApgManifest | null => {
 		...(typeof stateSchemaVersion === "number" ? { stateSchemaVersion } : {}),
 		...(value.main === "main.js" ? { main: "main.js" as const } : {}),
 		contributes: {
+			...(tools !== undefined ? { tools: tools as ApgToolContribution[] } : {}),
 			...(palettes !== undefined ? { palettes: parsedPalettes as ApgPaletteContribution[] } : {}),
 			...(brushes !== undefined ? { brushes: parsedBrushes as ApgBrushContribution[] } : {}),
 			...(commands !== undefined ? { commands: commands as ApgCommandContribution[] } : {}),
@@ -338,6 +351,7 @@ export interface ApgShortcutBinding {
 }
 
 export interface ApgContributionIndex {
+	tools: ApgToolView[];
 	brushes: ApgBrushView[];
 	palettes: ApgPaletteView[];
 	commands: ApgCommandView[];
@@ -372,6 +386,8 @@ export const buildApgContributionIndex = (
 		}
 	}
 	return {
+		tools: catalog.plugins.filter(plugin => isEnabled(plugin.manifest.id)).flatMap(({ manifest }) =>
+			(manifest.contributes.tools ?? []).map(tool => ({ ...tool, pluginId: manifest.id, pluginName: manifest.name }))),
 		// Brushes are system-only, so a personal preference never hides them; the filter only
 		// reacts to an id the caller no longer considers active (for example while reconciling).
 		brushes: buildApgBrushViews(catalog).filter((brush) => isEnabled(brush.pluginId)),

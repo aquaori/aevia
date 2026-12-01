@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { SuiteContext, CaseResult } from "./types";
 import { createRoomWithUsers, joinRoom } from "./protocol-driver";
 import { drawLine, openRoomPage, pressRedo, pressUndo } from "./ui-driver";
-import { captureCanvasSample, waitForCanvasChange, waitForNonBlankCanvas, compareCanvasPages, measureInk } from "./canvas-observer";
+import { captureCanvasSample, waitForCanvasChange, waitForNonBlankCanvas, compareCanvasPages, measureInk, saveCanvasPng } from "./canvas-observer";
 
 export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseResult,"id"|"durationMs">> {
   const binary = process.env.AEVIA_TEST_APG_BINARY;
@@ -151,8 +152,13 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     late = await open(user);
     await waitForNonBlankCanvas(late.page, { timeoutMs: 20000 });
     await waitImage(late);
-    const replay = await compareCanvasPages(b.page,late.page,{threshold:0.012});
-    if (replay.diffRatio > replay.passThreshold) throw new Error("APG history requires disabled plugin");
+    const replayDir = path.join(context.config.reportDir,"artifacts","apg-replay");
+    const replay = await compareCanvasPages(b.page,late.page,{threshold:0.012,diffPath:path.join(replayDir,"diff.png")});
+    if (replay.diffRatio > replay.passThreshold) {
+      await saveCanvasPng(b.page,path.join(replayDir,"live.png"));
+      await saveCanvasPng(late.page,path.join(replayDir,"replay.png"));
+      throw new Error(`APG history requires disabled plugin: pixel difference ${replay.diffRatio}`);
+    }
     await late.page.getByTestId("apg-panel").locator("summary").click();
     await run(late,"aevia.shared-counter:read","Counter: 1");
     return {status:"passed",failureType:"none",metrics:{diffRatio:diff.diffRatio,replayDiffRatio:replay.diffRatio,inkDiffRatio:inkDiff.diffRatio,batchFrames},artifacts:[]};

@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.native-palette",
+  "name": "基础调色板",
+  "version": "1.0.0",
+  "scope": "system",
+  "contributes": {
+    "palettes": [
+      {
+        "id": "default",
+        "label": "常用颜色",
+        "colors": [
+          "#000000",
+          "#ef4444",
+          "#f97316",
+          "#fbbf24",
+          "#84cc16",
+          "#22c55e",
+          "#06b6d4",
+          "#3b82f6",
+          "#6366f1",
+          "#a855f7",
+          "#ec4899",
+          "#ffffff"
+        ]
+      }
+    ]
+  }
+}

@@ -91,9 +91,19 @@ export interface ApgBrushContribution {
 }
 
 export interface ApgContributes {
+  /** System-scoped selection of an existing host tool. V2 only; users cannot enable the package. */
+  tools?: ApgToolContribution[];
   palettes?: ApgPaletteContribution[];
   brushes?: ApgBrushContribution[];
   commands?: ApgCommandContribution[];
+}
+
+export interface ApgToolContribution {
+  id: string;
+  label: string;
+  base: "cursor" | "pen" | "pencil" | "highlighter" | "eraser" | "object-eraser" | "line" | "arrow" | "rectangle" | "rounded-rectangle" | "ellipse" | "text" | "sticky" | "sticker";
+  /** Existing version-1 asset key, required only for base=sticker. */
+  sticker?: "emoji/sparkles" | "emoji/celebration" | "emoji/thumbs-up" | "emoji/idea";
 }
 
 export interface ApgManifestV1 {
@@ -102,7 +112,7 @@ export interface ApgManifestV1 {
   name: string;
   version: string;
   scope: ApgScope;
-  contributes: ApgContributes;
+  contributes: Omit<ApgContributes, "tools">;
 }
 
 export interface ApgManifestV2 {
@@ -114,7 +124,7 @@ export interface ApgManifestV2 {
   version: string;
   scope: ApgScope;
   /** Executable entry point; the only accepted value is `main.js`. */
-  main: "main.js";
+  main?: "main.js";
   permissions?: ApgPermission[];
   contributes: ApgContributes;
 }
