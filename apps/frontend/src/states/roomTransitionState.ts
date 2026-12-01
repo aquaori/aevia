@@ -14,16 +14,16 @@ export interface RoomTransitionOptions {
 }
 
 export const STAGE_MESSAGES = [
-	"正在为你铺展点阵画纸与颜料…",
-	"正在校准画笔、便签与协作光标…",
-	"正在同步房间历史笔迹，马上就好…",
+	"幕后小队正在铺展新画纸…",
+	"正在把工具栏对齐摆到桌面中央…",
+	"画笔已削尖，马上就能开画！",
 ] as const;
 
-export const CLEAR_STAGE_MS = 230;
-export const MIN_HANGING_MS = 520;
-export const FOCUS_PULL_MS = 300;
-export const STEP_ROTATE_MS = 900;
-export const REVEAL_BADGE_MS = 450;
+export const CLEAR_STAGE_MS = 260;
+export const MIN_HANGING_MS = 1200;
+export const FOCUS_PULL_MS = 360;
+export const STEP_ROTATE_MS = 850;
+export const REVEAL_BADGE_MS = 480;
 
 const detectReducedMotion = (): boolean => {
 	if (typeof window === "undefined" || typeof window.matchMedia !== "function") {

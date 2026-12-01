@@ -767,7 +767,7 @@ export class SceneCore implements SceneCorePort {
 
 	getResizedTextBox(elementId: string, delta: AffineMatrix) {
 		const element = this.elements.get(elementId);
-		if (!element || element.descriptor.elementKind !== "text" || !element.descriptor.box) return null;
+		if (!element || (element.descriptor.elementKind !== "text" && element.descriptor.elementKind !== "sticky") || !element.descriptor.box) return null;
 		const inverse = invertMatrix(element.matrix);
 		if (!inverse) return null;
 		return transformBounds(multiplyMatrices(multiplyMatrices(inverse, delta), element.matrix), element.descriptor.box);

@@ -12,6 +12,8 @@
 	import { useRouter } from "vue-router";
 	import {
 		RotateCcw,
+		LayoutGrid,
+		Palette,
 	} from "lucide-vue-next";
 	import { storeToRefs } from "pinia";
 	import { useUserStore } from "../store/userStore";
@@ -68,6 +70,7 @@
 	import RoomHeader from "../components/RoomHeader.vue";
 	import RoomInvites from "../components/RoomInvites.vue";
 	import RoomSettings from "../components/RoomSettings.vue";
+	import RoomTimelapseBar from "../components/RoomTimelapseBar.vue";
 	import AccountPanel from "../components/AccountPanel.vue";
 	import { useAccountStore } from "../store/accountStore";
 	import { roomTransition } from "../states/roomTransitionState";
@@ -88,6 +91,8 @@
 	const accountStore = useAccountStore();
 	const showInvites = ref(false);
 	const showRoomSettings = ref(false);
+	const showTimelapse = ref(false);
+	const snapToShape = ref(true);
 	const changeGuest = async (userId: string, action: string) => {
 		if (action === "kick" && !window.confirm("游客未登录，踢出后无法永久阻止其再次进入。需要更严格的管理时，可关闭游客入口或修改房间密码。确定踢出吗？")) return;
 		try { await axios.post(apiUrl(`/v2/rooms/${roomId.value}/guests/${userId}`), { action }, { headers: accountStore.headers() }); }
@@ -155,6 +160,7 @@
 
 	const commandStore = useCommandStore();
 	const textEditorRef = ref<InstanceType<typeof RoomTextEditor> | null>(null);
+	const editingStickyId = ref<string | null>(null);
 	const { commands, pendingUpdates, currentCommandIndex, loadedPageIds } = storeToRefs(commandStore);
 	const replaceLoadedPageWindow = commandStore.replaceLoadedPageWindow;
 	const applyLoadedPageDelta = commandStore.applyLoadedPageDelta;
@@ -229,10 +235,13 @@
 	};
 	const renderCanvas = () => {
 		if (!canvasRef.value) return;
+		const hiddenIds = editingStickyId.value
+			? [...transformingCmdIds.value, editingStickyId.value]
+			: Array.from(transformingCmdIds.value);
 		if (workerBridge.isOffscreenEnabled()) {
 			workerBridge.rerenderScene(
 				currentPageId.value,
-				Array.from(transformingCmdIds.value)
+				hiddenIds
 			);
 			return;
 		}
@@ -241,7 +250,7 @@
 			...c,
 			points: c.points ? toRaw(c.points) : [],
 		}));
-		if (renderSceneCommands(rawCommands, currentPageId.value, transformingCmdIds.value)) requestSceneIntegrityResync();
+		if (renderSceneCommands(rawCommands, currentPageId.value, new Set(hiddenIds))) requestSceneIntegrityResync();
 		quarantineSceneMissingElements(missingElementIds);
 		if (hasPendingSceneDependencies() && !dependencyTimer) {
 			dependencyTimer = setTimeout(() => {
@@ -641,6 +650,8 @@
 			...input,
 			getCanvasRect: () => canvasRef.value?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight },
 		}) ?? Promise.resolve(null),
+		editingStickyId,
+		snapToShape,
 		send: roomCollabTransport.send,
 		pushCommand: roomCommandController.pushCommand,
 		renderCanvas,
@@ -773,19 +784,20 @@
 		<!-- Name Prompt -->
 		<div
 			v-if="showNamePrompt"
-			class="fixed inset-0 z-100 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+			class="fixed inset-0 z-100 bg-slate-900/35 backdrop-blur-sm flex items-center justify-center p-4"
 		>
-			<div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-				<h3 class="text-xl font-bold mb-4">请输入你的名字</h3>
+			<div class="relative af-room-popover af-room-ribbon-bar rounded-3xl p-6 w-full max-w-sm">
+				<h3 class="text-xl font-bold text-slate-900 mb-1">请输入你的名字</h3>
+				<p class="text-xs text-slate-500 mb-4">协作成员会在画布光标旁看到这个名字</p>
 				<input
 					v-model="newName"
 					@keyup.enter="roomHeaderController.saveName"
-					class="w-full px-4 py-2 border rounded-xl mb-4 focus:ring-2 focus:ring-indigo-500 outline-none"
+					class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl mb-4 text-slate-800 focus:bg-white focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/12 outline-none transition-all"
 					placeholder="你的名字"
 				/>
 				<button
 					@click="roomHeaderController.saveName"
-					class="w-full py-2 bg-indigo-600 text-white rounded-xl font-medium"
+					class="af-room-primary-btn w-full py-2.5 rounded-xl font-semibold cursor-pointer"
 				>
 					开始绘画
 				</button>
@@ -855,14 +867,22 @@
 				:room-id="roomId"
 				:more-open="headerMenuOpen"
 				:online-count="onlineCount"
+				:member-list="memberList"
 				:has-copied="hasCopied"
 				:on-toggle-more="roomPanelController.toggleMoreMenu"
 				:on-copy-link="() => { showInvites = true; }"
 				:on-open-member-list="roomPanelController.openMemberList"
 				:on-open-room-settings="() => { headerMenuOpen = false; showRoomSettings = true; }"
 				:on-toggle-shortcuts="roomPanelController.toggleShortcuts"
+				:on-open-timelapse="() => { headerMenuOpen = false; showTimelapse = true; }"
 			/>
 		</div>
+		<RoomTimelapseBar
+			:visible="showTimelapse"
+			:commands="commands"
+			:page-id="currentPageId"
+			:on-close="() => { showTimelapse = false; }"
+		/>
 		<RoomInvites v-if="showInvites" :room-id="roomId" :token="token" @close="showInvites = false" />
 		<RoomSettings v-if="showRoomSettings" :room-id="roomId" :room-name="roomName" :role="userStore.roomRole" @close="showRoomSettings = false" @changed="(name) => { roomName = name; }" @exit="() => { userStore.clearAll(); router.push('/'); }" />
 		<AccountPanel v-if="!accountStore.account" in-room @authenticated="enterWithAccount" />
@@ -893,7 +913,7 @@
 		</div>
 
 		<!-- Canvas Wrapper -->
-		<div class="fixed inset-0 w-full h-full touch-none select-none overflow-hidden bg-white">
+		<div class="fixed inset-0 w-full h-full touch-none select-none overflow-hidden af-room-paper">
 			<!-- Main Drawing Canvas (Bottom Layer) -->
 			<canvas
 				ref="canvasRef"
@@ -910,7 +930,7 @@
 					'cursor-none': currentTool === 'eraser' || currentTool === 'object-eraser',
 					'cursor-crosshair': currentTool !== 'cursor' && currentTool !== 'eraser' && currentTool !== 'object-eraser',
 				}"
-				:style="currentTool === 'cursor' ? { cursor: canvasCursor } : undefined"
+				:style="currentTool === 'cursor' || selectedCommandIds.size > 0 ? { cursor: canvasCursor } : undefined"
 			></canvas>
 
 			<!-- UI Overlay Canvas (Top Layer: Cursors, Select Box) -->
@@ -920,8 +940,41 @@
 			></canvas>
 		</div>
 
+		<!-- Multi-Selection Magic Tidy Action Bar -->
+		<transition
+			enter-active-class="transition duration-200 ease-out"
+			enter-from-class="opacity-0 translate-y-2 scale-95"
+			enter-to-class="opacity-100 translate-y-0 scale-100"
+			leave-active-class="transition duration-150 ease-in"
+			leave-from-class="opacity-100 translate-y-0 scale-100"
+			leave-to-class="opacity-0 translate-y-2 scale-95"
+		>
+			<div
+				v-if="userStore.roomRole !== 'viewer' && selectedCommandIds.size >= 2 && interactionMode === 'none' && !showTimelapse"
+				class="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 af-room-popover af-room-ribbon-bar rounded-2xl px-2 py-1.5 flex items-center gap-1.5"
+			>
+				<span class="text-[11px] font-bold text-slate-400 px-2 tabular-nums">已选 {{ selectedCommandIds.size }} 项</span>
+				<button
+					type="button"
+					@click="roomPointerControllerRef?.tidySelectedElements('grid')"
+					class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold transition-colors cursor-pointer"
+				>
+					<LayoutGrid class="w-3.5 h-3.5" />
+					<span>整齐排列</span>
+				</button>
+				<button
+					type="button"
+					@click="roomPointerControllerRef?.tidySelectedElements('byColor')"
+					class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-600 text-xs font-bold transition-colors cursor-pointer"
+				>
+					<Palette class="w-3.5 h-3.5" />
+					<span>按色归类</span>
+				</button>
+			</div>
+		</transition>
+
 		<div :class="{ 'af-room-chrome-pop': roomTransition.justRevealed.value }">
-			<RoomToolbar v-if="userStore.roomRole !== 'viewer'" :inert="!initialSceneReady"
+			<RoomToolbar v-if="userStore.roomRole !== 'viewer' && !showTimelapse" :inert="!initialSceneReady"
 				:active-menu="activeMenu"
 				:current-tool="currentTool"
 				:current-color="currentColor"
@@ -930,6 +983,7 @@
 				:current-sticker="currentSticker"
 				:is-fullscreen="isFullscreen"
 				:is-toolbar-collapsed="isToolbarCollapsed"
+				:snap-to-shape="snapToShape"
 				:toggle-fullscreen="roomHeaderController.toggleFullscreen"
 				:toggle-menu="roomToolController.toggleMenu"
 				:set-tool="roomEditorController.setTool"
@@ -942,6 +996,7 @@
 				:update-current-size="roomToolController.updateCurrentSize"
 				:set-size-preview="roomToolController.setSizePreview"
 				:on-toggle-collapsed="(collapsed) => (isToolbarCollapsed = collapsed)"
+				:on-toggle-snap-to-shape="(enabled) => (snapToShape = enabled)"
 			/>
 		</div>
 	</div>

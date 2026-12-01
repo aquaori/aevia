@@ -107,6 +107,8 @@ export const createRoomCanvasOverlay = (options: RoomCanvasOverlayOptions) => {
 	const transformPreviewEngine = new SceneEngine();
 	let transformPreviewSignature = "";
 	let transformPreviewCommands: Command[] = [];
+	let lastDragTx: number | null = null;
+	let dragInertiaAngle = 0;
 
 	const drawProductPreview = (width: number, height: number) => {
 		const preview = options.productPreview.value;
@@ -360,7 +362,11 @@ export const createRoomCanvasOverlay = (options: RoomCanvasOverlayOptions) => {
 			}
 		}
 
-		if (options.transformingCmdIds.value.size === 0) transformPreviewSignature = "";
+		if (options.transformingCmdIds.value.size === 0) {
+			transformPreviewSignature = "";
+			lastDragTx = null;
+			dragInertiaAngle = 0;
+		}
 		if (options.transformingCmdIds.value.size > 0) {
 			shouldAnimate = true;
 			ensureTransformPreviewScene(options.transformingCmdIds.value);
@@ -382,6 +388,24 @@ export const createRoomCanvasOverlay = (options: RoomCanvasOverlayOptions) => {
 			}
 
 			let previewMatrix = options.previewTransform.value;
+			if (options.interactionMode.value === "dragging" && previewMatrix) {
+				const tx = previewMatrix[4] * width;
+				const vx = lastDragTx === null ? 0 : tx - lastDragTx;
+				lastDragTx = tx;
+				const targetAngle = Math.max(-0.12, Math.min(0.12, vx * 0.0045));
+				dragInertiaAngle += (targetAngle - dragInertiaAngle) * 0.25;
+				if (Math.abs(dragInertiaAngle) > 0.001) {
+					const groupBox = options.selectedSceneBounds.value;
+					const pivotX = groupBox ? ((groupBox.minX + groupBox.maxX) / 2 + previewMatrix[4]) * width : width / 2;
+					const pivotY = groupBox ? ((groupBox.minY + groupBox.maxY) / 2 + previewMatrix[5]) * height : height / 2;
+					uiCtx.value.translate(pivotX, pivotY);
+					uiCtx.value.rotate(dragInertiaAngle);
+					uiCtx.value.translate(-pivotX, -pivotY);
+				}
+			} else {
+				lastDragTx = null;
+				dragInertiaAngle *= 0.72;
+			}
 			if (options.interactionMode.value === "resizing" && previewMatrix && options.transformingCmdIds.value.size === 1) {
 				const elementId = [...options.transformingCmdIds.value][0]!;
 				transformPreviewEngine.rebuildFromCommands(transformPreviewCommands, options.currentPageId.value);

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../tokens.css";
 
 @custom-variant hsm (@media (min-height: 450px));
 @custom-variant hmd (@media (min-height: 650px));
@@ -22,5 +23,130 @@
 @layer base {
   body {
     @apply antialiased text-slate-900 bg-slate-50;
+    font-family: var(--entry-font);
   }
+}
+
+/* =========================================================
+   AEVIA ROOM STUDIO CHROME (Living Canvas Continuity)
+   ========================================================= */
+.af-room-paper {
+  background-color: #fcfdff;
+  background-image:
+    radial-gradient(640px 420px at 4% 0%, rgba(79, 70, 229, 0.032), transparent 68%),
+    radial-gradient(580px 400px at 96% 6%, rgba(168, 85, 247, 0.028), transparent 66%),
+    radial-gradient(540px 380px at 92% 96%, rgba(236, 72, 153, 0.026), transparent 68%),
+    radial-gradient(500px 360px at 6% 94%, rgba(245, 158, 11, 0.024), transparent 68%),
+    radial-gradient(circle, rgba(148, 163, 184, 0.24) 1px, transparent 1px);
+  background-size: auto, auto, auto, auto, 24px 24px;
+}
+
+.af-room-island {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(14px) saturate(1.12);
+  -webkit-backdrop-filter: blur(14px) saturate(1.12);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: var(--af-island-shadow);
+  transition:
+    box-shadow 200ms var(--entry-ease),
+    border-color 200ms var(--entry-ease),
+    background-color 200ms var(--entry-ease),
+    transform 150ms var(--entry-ease);
+}
+
+.af-room-island:hover {
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--af-island-shadow-hover);
+}
+
+.af-room-dock {
+  position: relative;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.16),
+    0 16px 38px -10px rgba(79, 70, 229, 0.16),
+    0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.af-room-dock::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 2.5px;
+  border-radius: 0 0 9999px 9999px;
+  background: var(--af-ribbon-gradient);
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+.af-room-popover {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 0 0 1px rgba(148, 163, 184, 0.16),
+    0 22px 48px -14px rgba(15, 23, 42, 0.16),
+    0 6px 16px -4px rgba(79, 70, 229, 0.1);
+}
+
+.af-room-ribbon-bar {
+  overflow: hidden;
+}
+
+.af-room-ribbon-bar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--af-ribbon-gradient);
+  pointer-events: none;
+}
+
+.af-room-tool-active {
+  background: linear-gradient(
+    135deg,
+    rgba(79, 70, 229, 0.12) 0%,
+    rgba(168, 85, 247, 0.11) 55%,
+    rgba(236, 72, 153, 0.09) 100%
+  );
+  color: var(--af-indigo);
+  box-shadow:
+    inset 0 0 0 1px rgba(99, 102, 241, 0.34),
+    0 3px 10px -3px rgba(79, 70, 229, 0.22);
+}
+
+.af-room-primary-btn {
+  background: var(--af-indigo);
+  color: #ffffff;
+  border: 1px solid rgba(67, 56, 202, 0.9);
+  box-shadow:
+    0 6px 16px -3px rgba(79, 70, 229, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition:
+    background-color 150ms var(--entry-ease),
+    box-shadow 150ms var(--entry-ease),
+    transform 120ms var(--entry-ease);
+}
+
+.af-room-primary-btn:hover {
+  background: var(--af-indigo-hover);
+  box-shadow:
+    0 10px 22px -4px rgba(79, 70, 229, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.af-room-primary-btn:active {
+  transform: scale(0.97);
+}
+
+.af-room-range {
+  accent-color: var(--af-indigo);
 }

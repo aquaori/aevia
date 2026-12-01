@@ -17,6 +17,7 @@ import RoomSizePreview from "./RoomSizePreview.vue";
 import RoomTextEditor from "./RoomTextEditor.vue";
 import RoomToolbar from "./RoomToolbar.vue";
 import RoomTransitionCurtain from "./RoomTransitionCurtain.vue";
+import RoomTimelapseBar from "./RoomTimelapseBar.vue";
 import { roomTransition } from "../states/roomTransitionState";
 
 vi.mock("vue-sonner", () => ({
@@ -423,12 +424,29 @@ describe("Room Vue components", () => {
 		expect(status.text()).toContain("Studio Board · #445·566");
 		expect(wrapper.find(".af-egg-roller").exists()).toBe(true);
 		expect(wrapper.findAll(".af-egg-knock")).toHaveLength(2);
-		expect(wrapper.findAll(".af-egg-worker")).toHaveLength(2);
+		expect(wrapper.findAll(".af-egg-worker")).toHaveLength(3);
 		expect(wrapper.findAll(".af-egg-sticky")).toHaveLength(2);
 
 		roomTransition.notifyRoomSceneReady();
 		await flushPromises();
 		expect(wrapper.find('[role="status"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	it("RoomTimelapseBar renders playback controls, speed toggles, and close handler", async () => {
+		const onClose = vi.fn();
+		const wrapper = mount(RoomTimelapseBar, {
+			props: {
+				visible: true,
+				commands: [],
+				pageId: 0,
+				onClose,
+			},
+		});
+		expect(wrapper.text()).toContain("创作过程延时回放");
+		expect(wrapper.text()).toContain("第 0 / 0 步操作");
+		await wrapper.find('button[aria-label="退出延时回放"]').trigger("click");
+		expect(onClose).toHaveBeenCalled();
 		wrapper.unmount();
 	});
 });

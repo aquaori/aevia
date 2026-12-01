@@ -121,6 +121,7 @@
 	const isUnlocking = ref(false);
 
 	// --- Guest Full-Viewport Playground State ---
+	const mobileSketchMode = ref(false);
 	const playgroundTool = ref<PlaygroundTool>("pen");
 	const activeInk = ref<string>(inkPalette[0]);
 	const activeSticker = ref<string>(stickerAssets[0]?.value ?? "✨");
@@ -1358,7 +1359,7 @@
   <!-- =======================================================
        GUEST VIEW: FULL-VIEWPORT LIVE CREATIVE PLAYGROUND
        ======================================================= -->
-  <div v-else class="af-guest-root">
+  <div v-else class="af-guest-root" :class="{ 'is-mobile-sketch': mobileSketchMode }">
    <canvas
     ref="scratchCanvasRef"
     class="af-guest-canvas-bg"
@@ -1392,6 +1393,15 @@
       <span class="af-live-dot" aria-hidden="true"></span>
       <span>试笔画布已就绪 · 拿起底部画笔、贴纸或拖动便签直接体验</span>
      </div>
+
+     <button
+      type="button"
+      class="af-mobile-sketch-enter"
+      @click="mobileSketchMode = true"
+     >
+      <PenTool :size="14" />
+      <span>收起卡片，全屏试画体验</span>
+     </button>
 
      <h2 class="af-playground-headline">
       把零散灵感，铺成同一张<span>自由画布</span>。
@@ -1559,6 +1569,14 @@
 
    <!-- Floating RoomToolbar-Style Creative Dock -->
    <div class="af-guest-dock-wrap">
+    <button
+     v-if="mobileSketchMode"
+     type="button"
+     class="af-mobile-sketch-exit"
+     @click="mobileSketchMode = false"
+    >
+     返回加入房间
+    </button>
     <div class="af-playground-toolbar" role="toolbar" aria-label="试笔画布工具栏">
      <button
       type="button"

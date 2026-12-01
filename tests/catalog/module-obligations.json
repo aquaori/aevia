@@ -171,6 +171,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/components/RoomTimelapseBar.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomTimelapseBar.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/components/RoomToolbar.vue",
       "kind": "frontend",
       "path": "apps/frontend/src/components/RoomToolbar.vue",
@@ -1196,6 +1210,20 @@
           "kind": "vitest",
           "file": "apps/frontend/src/utils/geometry.spec.ts",
           "level": "module"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/utils/shapeRecognizer.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/utils/shapeRecognizer.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/utils/shapeRecognizer.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/utils/shapeRecognizer.spec.ts",
+          "level": "unit"
         }
       ]
     },

@@ -2,6 +2,7 @@
 	import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 	import { AlignCenter, AlignLeft, AlignRight, Bold, Check, Minus, Plus, X } from "lucide-vue-next";
 	import type { AffineMatrix, SceneElementDescriptor, SceneElementStyle, aabbBox } from "@collaborative-whiteboard/shared";
+	import { STICKY_THEMES, resolveStickyTheme } from "../scene/primitiveRenderer";
 
 	type TextKind = "text" | "sticky";
 	type TextAlign = NonNullable<SceneElementStyle["textAlign"]>;
@@ -16,6 +17,28 @@
 	const fontWeight = ref<400 | 700>(400);
 	const textAlign = ref<TextAlign>("left");
 	const textColor = ref("#172033");
+	const stickyFillColor = ref(STICKY_THEMES[0]!.fillColor);
+	const tapeState = ref<"hidden" | "peeling" | "sticking">("hidden");
+	let tapeAnimTimer: ReturnType<typeof setTimeout> | null = null;
+	const clearTapeTimer = () => {
+		if (tapeAnimTimer) {
+			clearTimeout(tapeAnimTimer);
+			tapeAnimTimer = null;
+		}
+	};
+	const shouldSkipTapeAnim = () =>
+		import.meta.env.MODE === "test" ||
+		(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+	const stickyTheme = computed(() => resolveStickyTheme(stickyFillColor.value));
+	const stickySurfaceStyle = computed(() =>
+		kind.value === "sticky"
+			? {
+				background: `linear-gradient(135deg, ${stickyTheme.value.bgStart} 0%, ${stickyTheme.value.bgEnd} 100%)`,
+				outlineColor: stickyTheme.value.border,
+				boxShadow: `0 12px 24px -6px ${stickyTheme.value.shadow}, 0 2px 6px rgba(15, 23, 42, 0.05)`,
+			}
+			: undefined
+	);
 	const scale = ref(1);
 	const lineScale = ref(1);
 	let textLayout: SceneElementDescriptor["textLayout"];
@@ -115,14 +138,29 @@
 
 	const focusEditor = () => void nextTick(() => textarea.value?.focus());
 
+	const TEXT_COLORS = [
+		{ value: "#172033", label: "墨黑" },
+		{ value: "#4f46e5", label: "靛蓝" },
+		{ value: "#e11d48", label: "玫红" },
+		{ value: "#059669", label: "翠绿" },
+		{ value: "#d97706", label: "琥珀" },
+		{ value: "#64748b", label: "石板灰" },
+	] as const;
+
 	const emitStyle = () => {
 		styleListener?.({
 			fontFamily: fontFamily.value,
 			fontSize: fontSize.value,
 			fontWeight: fontWeight.value,
 			textAlign: textAlign.value,
+			color: textColor.value,
 		});
 		focusEditor();
+	};
+
+	const setTextColor = (color: string) => {
+		textColor.value = color;
+		emitStyle();
 	};
 
 	const changeFontSize = (delta: number) => {
@@ -140,8 +178,16 @@
 		emitStyle();
 	};
 
+	const setStickyColor = (fillColor: string) => {
+		stickyFillColor.value = fillColor;
+		styleListener?.({ fillColor });
+		focusEditor();
+	};
+
 	const close = (value: string | null) => {
 		if (!visible.value) return;
+		clearTapeTimer();
+		tapeState.value = "hidden";
 		visible.value = false;
 		const resolve = resolveRequest;
 		resolveRequest = null;
@@ -163,7 +209,25 @@
 		resolve?.(value);
 	};
 
-	const submit = () => close(draft.value.trim() ? draft.value : null);
+	const submit = () => {
+		const trimmed = draft.value.trim();
+		if (!trimmed) {
+			close(null);
+			return;
+		}
+		if (kind.value === "sticky" && !shouldSkipTapeAnim()) {
+			if (tapeState.value === "sticking") return;
+			clearTapeTimer();
+			tapeState.value = "sticking";
+			const finalValue = draft.value;
+			tapeAnimTimer = setTimeout(() => {
+				tapeAnimTimer = null;
+				close(finalValue);
+			}, 250);
+			return;
+		}
+		close(draft.value);
+	};
 	const cancel = () => close(null);
 
 	const handleKeydown = (event: KeyboardEvent) => {
@@ -197,6 +261,7 @@
 		kind: TextKind;
 		elementId: string;
 		box: aabbBox;
+		isExisting?: boolean;
 		getCanvasRect?: () => { left: number; top: number; width: number; height: number };
 		initialText?: string;
 		textLayout?: SceneElementDescriptor["textLayout"];
@@ -209,6 +274,7 @@
 		onBoxChange?: (box: aabbBox) => boolean | void;
 	}) => {
 		if (resolveRequest) resolveRequest(null);
+		clearTapeTimer();
 		composing.value = false;
 		kind.value = input.kind;
 		textLayout = input.textLayout;
@@ -216,6 +282,7 @@
 		scale.value = 1;
 		lineScale.value = 1;
 		textColor.value = input.initialStyle?.color ?? "#172033";
+		stickyFillColor.value = resolveStickyTheme(input.initialStyle?.fillColor).fillColor;
 		draft.value = input.initialText ?? "";
 		changeListener = input.onChange ?? null;
 		styleListener = input.onStyleChange ?? null;
@@ -235,6 +302,15 @@
 		window.addEventListener("resize", updateEditorPosition);
 		window.addEventListener("scroll", updateEditorPosition, true);
 		visible.value = true;
+		if (input.kind === "sticky" && input.isExisting && !shouldSkipTapeAnim()) {
+			tapeState.value = "peeling";
+			tapeAnimTimer = setTimeout(() => {
+				tapeAnimTimer = null;
+				if (tapeState.value === "peeling") tapeState.value = "hidden";
+			}, 270);
+		} else {
+			tapeState.value = "hidden";
+		}
 		focusEditor();
 		return new Promise<string | null>((resolve) => {
 			resolveRequest = resolve;
@@ -279,7 +355,7 @@
 				aria-label="文字编辑器"
 				@pointerdown.stop
 			>
-				<div v-if="kind === 'text'" class="room-text-toolbar" role="toolbar" aria-label="文字排版">
+				<div v-if="kind === 'text'" class="room-text-toolbar af-room-popover af-room-ribbon-bar" role="toolbar" aria-label="文字排版">
 					<select v-model="fontFamily" aria-label="字体" @change="emitStyle">
 						<option value="Arial, sans-serif">默认字体</option>
 						<option value="Microsoft YaHei UI, sans-serif">微软雅黑</option>
@@ -297,12 +373,31 @@
 						<button type="button" aria-label="居中" :class="{ active: textAlign === 'center' }" @click="setAlignment('center')"><AlignCenter :size="15" /></button>
 						<button type="button" aria-label="右对齐" :class="{ active: textAlign === 'right' }" @click="setAlignment('right')"><AlignRight :size="15" /></button>
 					</div>
+					<div class="toolbar-group color-group" role="group" aria-label="文字颜色">
+						<button
+							v-for="c in TEXT_COLORS"
+							:key="c.value"
+							type="button"
+							class="text-color-dot"
+							:class="{ active: textColor.toLowerCase() === c.value }"
+							:style="{ backgroundColor: c.value }"
+							:aria-label="`文字颜色：${c.label}`"
+							:title="c.label"
+							@click="setTextColor(c.value)"
+						></button>
+					</div>
 					<div class="toolbar-spacer"></div>
 					<button type="button" class="toolbar-action" aria-label="取消" @click="cancel"><X :size="15" /></button>
 					<button type="button" class="toolbar-action confirm" aria-label="完成" @click="submit"><Check :size="15" /></button>
 				</div>
 
-				<div class="room-text-editor" :class="{ 'room-text-editor--sticky': kind === 'sticky', 'is-composing': composing }">
+				<div class="room-text-editor" :class="{ 'room-text-editor--sticky': kind === 'sticky', 'is-composing': composing }" :style="stickySurfaceStyle">
+					<div
+						v-if="kind === 'sticky' && tapeState !== 'hidden'"
+						class="room-sticky-tape"
+						:class="`is-${tapeState}`"
+						aria-hidden="true"
+					></div>
 					<template v-if="kind === 'text'">
 						<span v-for="handle in 8" :key="handle" class="selection-handle" :class="`handle-${handle}`" aria-hidden="true" @pointerdown="beginResize($event, handle)"></span>
 					</template>
@@ -318,8 +413,44 @@
 						@compositionstart="handleCompositionStart"
 						@compositionend="handleCompositionEnd"
 					></textarea>
-					<footer v-if="kind === 'sticky'" class="room-text-editor__footer">
-						<span>Ctrl / ⌘ + Enter 完成</span>
+					<footer v-if="kind === 'sticky'" class="room-text-editor__footer af-room-popover af-room-ribbon-bar" role="toolbar" aria-label="便签排版与纸色">
+						<div class="room-sticky-swatches" role="group" aria-label="便签纸色">
+							<button
+								v-for="theme in STICKY_THEMES"
+								:key="theme.id"
+								type="button"
+								class="room-sticky-swatch"
+								:class="{ active: stickyTheme.id === theme.id }"
+								:style="{ backgroundColor: theme.swatch, borderColor: theme.border }"
+								:aria-label="theme.label"
+								:title="theme.label"
+								@click="setStickyColor(theme.fillColor)"
+							></button>
+						</div>
+						<div class="toolbar-group size-group">
+							<button type="button" aria-label="减小字号" @click="changeFontSize(-2)"><Minus :size="13" /></button>
+							<span>{{ fontSize }}</span>
+							<button type="button" aria-label="增大字号" @click="changeFontSize(2)"><Plus :size="13" /></button>
+						</div>
+						<div class="toolbar-group">
+							<button type="button" aria-label="粗体" :class="{ active: fontWeight === 700 }" @click="toggleBold"><Bold :size="14" /></button>
+							<button type="button" aria-label="左对齐" :class="{ active: textAlign === 'left' }" @click="setAlignment('left')"><AlignLeft :size="14" /></button>
+							<button type="button" aria-label="居中" :class="{ active: textAlign === 'center' }" @click="setAlignment('center')"><AlignCenter :size="14" /></button>
+							<button type="button" aria-label="右对齐" :class="{ active: textAlign === 'right' }" @click="setAlignment('right')"><AlignRight :size="14" /></button>
+						</div>
+						<div class="toolbar-group color-group" role="group" aria-label="文字颜色">
+							<button
+								v-for="c in TEXT_COLORS.slice(0, 4)"
+								:key="c.value"
+								type="button"
+								class="text-color-dot"
+								:class="{ active: textColor.toLowerCase() === c.value }"
+								:style="{ backgroundColor: c.value }"
+								:aria-label="`文字颜色：${c.label}`"
+								:title="c.label"
+								@click="setTextColor(c.value)"
+							></button>
+						</div>
 						<div class="room-text-editor__actions">
 							<button type="button" aria-label="取消" @click="cancel"><X :size="15" /></button>
 							<button type="button" class="confirm" aria-label="完成" @click="submit"><Check :size="15" /></button>
@@ -341,51 +472,60 @@
 	.room-text-toolbar {
 		position: absolute;
 		left: 0;
-		bottom: calc(100% + 10px);
+		bottom: calc(100% + 12px);
 		display: flex;
 		align-items: center;
 		gap: 6px;
 		width: max-content;
 		min-width: 100%;
-		padding: 6px;
-		border: 1px solid rgba(15, 23, 42, 0.1);
-		border-radius: 11px;
-		background: rgba(255, 255, 255, 0.98);
-		box-shadow: 0 12px 34px rgba(15, 23, 42, 0.16);
-		backdrop-filter: blur(14px);
+		padding: 7px 8px 6px;
+		border-radius: 15px;
 	}
 
 	.room-text-toolbar select {
 		height: 30px;
 		max-width: 112px;
-		border: 0;
-		border-radius: 7px;
+		border: 1px solid rgba(226, 232, 240, 0.9);
+		border-radius: 9px;
 		outline: 0;
 		background: #f8fafc;
 		padding: 0 8px;
 		color: #334155;
-		font: 600 12px/1 "Microsoft YaHei UI", sans-serif;
+		font: 600 12px/1 var(--entry-font, "Microsoft YaHei UI", sans-serif);
+		cursor: pointer;
 	}
 
-	.toolbar-group { display: flex; align-items: center; gap: 2px; padding-left: 6px; border-left: 1px solid #e2e8f0; }
+	.toolbar-group { display: flex; align-items: center; gap: 3px; padding-left: 7px; border-left: 1px solid #e2e8f0; }
 	.toolbar-group button,
 	.toolbar-action {
 		display: grid;
-		width: 30px;
-		height: 30px;
+		width: 28px;
+		height: 28px;
 		place-items: center;
 		border: 0;
-		border-radius: 7px;
+		border-radius: 8px;
 		background: transparent;
 		color: #475569;
 		cursor: pointer;
+		transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
 	}
 	.toolbar-group button:hover,
 	.toolbar-group button.active,
 	.toolbar-action:hover { background: #eef2ff; color: #4f46e5; }
-	.size-group span { min-width: 26px; color: #334155; text-align: center; font: 700 12px/1 Inter, sans-serif; }
+	.color-group { gap: 5px; }
+	.text-color-dot {
+		width: 16px !important;
+		height: 16px !important;
+		border-radius: 9999px !important;
+		border: 1.5px solid rgba(255, 255, 255, 0.9) !important;
+		box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.14);
+	}
+	.text-color-dot:hover { transform: scale(1.16); background-color: inherit !important; }
+	.text-color-dot.active { box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px #4f46e5; transform: scale(1.1); }
+	.size-group span { min-width: 24px; color: #334155; text-align: center; font: 700 12px/1 var(--entry-mono, Inter, sans-serif); font-variant-numeric: tabular-nums; }
 	.toolbar-spacer { flex: 1; min-width: 4px; }
-	.toolbar-action.confirm { background: #4f46e5; color: white; }
+	.toolbar-action.confirm { background: #4f46e5; color: white; box-shadow: 0 4px 10px -2px rgba(79, 70, 229, 0.35); }
+	.toolbar-action.confirm:hover { background: #4338ca; color: white; }
 
 	.room-text-editor {
 		position: relative;
@@ -393,18 +533,21 @@
 		width: 100%;
 		height: 100%;
 		border: 0;
-		outline: 1.5px solid #4f7cff;
-		background: transparent;
-		box-shadow: 0 0 0 1px rgba(79, 124, 255, 0.08);
+		border-radius: 6px;
+		outline: 1.5px dashed rgba(79, 70, 229, 0.78);
+		background: rgba(255, 255, 255, 0.65);
+		box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.08);
 	}
 
 	.selection-handle {
 		position: absolute;
 		z-index: 2;
-		width: 7px;
-		height: 7px;
-		border: 1px solid #4f7cff;
+		width: 9px;
+		height: 9px;
+		border-radius: 9999px;
+		border: 2px solid #4f46e5;
 		background: white;
+		box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);
 		transform: translate(-50%, -50%);
 	}
 	.handle-1 { left: 0; top: 0; }
@@ -423,22 +566,67 @@
 	.room-text-editor--sticky {
 		flex-direction: column;
 		border: 0;
-		outline: 1px solid rgba(171, 145, 56, 0.26);
-		border-radius: 10px 10px 18px 10px;
-		background: linear-gradient(135deg, #fffbea 0%, #fff3ba 100%);
-		box-shadow: 0 7px 14px rgba(71, 59, 30, 0.18);
+		outline: 1.25px solid rgba(234, 179, 8, 0.48);
+		border-radius: 4px 12px 16px 16px;
+		background: linear-gradient(135deg, #fefce8 0%, #fef08a 100%);
+		box-shadow: 0 12px 24px -6px rgba(180, 130, 15, 0.15), 0 2px 6px rgba(15, 23, 42, 0.05);
 	}
 
-	.room-text-editor--sticky::after {
-		content: "";
+	.room-sticky-tape {
 		position: absolute;
-		right: 0;
-		bottom: 0;
-		width: 26px;
-		height: 26px;
-		background: linear-gradient(135deg, rgba(221, 199, 110, 0.35) 0 48%, #fffdf4 52% 100%);
-		border-radius: 9px 0 0 0;
+		top: -9px;
+		left: 50%;
+		width: clamp(42px, 28%, 76px);
+		height: 18px;
+		border-radius: 4px;
+		background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(248, 250, 252, 0.74) 100%);
+		border: 1px solid rgba(15, 23, 42, 0.08);
+		box-shadow: 0 2px 6px rgba(15, 23, 42, 0.11);
+		transform: translateX(-50%) rotate(-1.6deg);
 		pointer-events: none;
+		z-index: 4;
+	}
+
+	.room-sticky-tape.is-peeling {
+		animation: af-tape-peel-lr 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+	}
+
+	.room-sticky-tape.is-sticking {
+		animation: af-tape-stick-lr 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+	}
+
+	@keyframes af-tape-peel-lr {
+		0% {
+			clip-path: inset(-6px -6px -6px -6px);
+			transform: translateX(-50%) rotate(-1.6deg) translateY(0);
+			opacity: 1;
+		}
+		55% {
+			transform: translateX(-50%) rotate(-2.4deg) translateY(-3px);
+			opacity: 0.95;
+		}
+		100% {
+			clip-path: inset(-6px -6px -6px 105%);
+			transform: translateX(-50%) rotate(-3.5deg) translateY(-5px);
+			opacity: 0.2;
+		}
+	}
+
+	@keyframes af-tape-stick-lr {
+		0% {
+			clip-path: inset(-6px 105% -6px -6px);
+			transform: translateX(-50%) rotate(-2.8deg) translateY(-4px);
+			opacity: 0.4;
+		}
+		75% {
+			transform: translateX(-50%) rotate(-1.6deg) translateY(0.5px);
+			opacity: 1;
+		}
+		100% {
+			clip-path: inset(-6px -6px -6px -6px);
+			transform: translateX(-50%) rotate(-1.6deg) translateY(0);
+			opacity: 1;
+		}
 	}
 
 	.room-text-editor__input {
@@ -462,34 +650,52 @@
 	.room-text-editor:not(.room-text-editor--sticky):not(.is-composing) .room-text-editor__input { -webkit-text-fill-color: transparent; }
 	.room-text-editor.is-composing:not(.room-text-editor--sticky) { background: white; }
 	.room-text-editor__input::placeholder { color: rgba(71, 85, 105, 0.42); }
-	.room-text-editor--sticky .room-text-editor__input { caret-color: #b7791f; }
+	.room-text-editor--sticky .room-text-editor__input { caret-color: #4f46e5; }
 
 	.room-text-editor__footer {
 		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: -48px;
+		left: 50%;
+		bottom: -52px;
+		transform: translateX(-50%);
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 8px 12px 10px 20px;
-		color: #8a7440;
-		font: 600 11px/1.2 "Microsoft YaHei UI", sans-serif;
+		width: max-content;
+		padding: 6px 8px 6px 10px;
+		border-radius: 14px;
+		background: rgba(255, 255, 255, 0.95);
+		border: 1px solid rgba(226, 232, 240, 0.9);
+		box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.05);
+		backdrop-filter: blur(12px);
 	}
-	.room-text-editor__actions { display: flex; gap: 6px; margin-right: 24px; }
+	.room-sticky-swatches { display: flex; align-items: center; gap: 6px; padding-right: 8px; border-right: 1px solid #e2e8f0; }
+	.room-sticky-swatch {
+		width: 18px;
+		height: 18px;
+		border-radius: 9999px;
+		border: 1.5px solid transparent;
+		cursor: pointer;
+		transition: transform 140ms ease, box-shadow 140ms ease;
+	}
+	.room-sticky-swatch:hover { transform: scale(1.15); }
+	.room-sticky-swatch.active { transform: scale(1.12); box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px #4f46e5; }
+	.room-text-editor__actions { display: flex; gap: 6px; }
 	.room-text-editor__actions button {
 		display: grid;
 		width: 28px;
 		height: 28px;
 		place-items: center;
 		border: 0;
-		border-radius: 8px;
-		background: rgba(120, 98, 34, 0.1);
-		color: #6b5b2a;
+		border-radius: 9px;
+		background: #f1f5f9;
+		color: #475569;
 		cursor: pointer;
+		transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
 	}
-	.room-text-editor__actions .confirm { background: #c28a22; color: white; }
+	.room-text-editor__actions button:hover { background: #e2e8f0; color: #0f172a; }
+	.room-text-editor__actions .confirm { background: #4f46e5; color: white; box-shadow: 0 4px 10px -2px rgba(79, 70, 229, 0.35); }
+	.room-text-editor__actions .confirm:hover { background: #4338ca; color: white; }
 
 	.text-editor-pop-enter-active,
 	.text-editor-pop-leave-active { transition: opacity 120ms ease, transform 140ms ease; }
