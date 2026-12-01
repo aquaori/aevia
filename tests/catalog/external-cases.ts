@@ -7,6 +7,7 @@ export type ExternalCaseDefinition = {
 };
 
 export const EXTERNAL_CASES = {
+	nativePluginTools: { id: "native-plugin-tools", capability: "native tools controlled by deployment APG plugins", oracle: "deployment CLI revokes brushes for both guests, no guest management controls exist, forged writes are rejected and replay retains existing ink; CLI re-enable restores drawing", ciRequired: true },
 	historyBackfill: { id: "history-backfill-responsive", capability: "cleared history backfill alongside live editing", oracle: "all hidden records arrive while live edits remain consistent with a fresh replay; external scheduling evidence is retained", ciRequired: false },
 	harnessHealth: {
 		id: "harness-health",

@@ -96,6 +96,7 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	}
 	client.store = s.store
 	client.apgConfig = s.cfg
+	client.nativePluginEnabled = s.nativePluginEnabled
 	// Start consuming the outbound queue before Join builds the initial stream.
 	// Otherwise a large snapshot can fill the bounded queue before writePump has
 	// started, causing init chunks (including init-complete) to be dropped.
@@ -156,21 +157,22 @@ func lastRoomSeq(r *http.Request) uint64 {
 }
 
 type wsClient struct {
-	apgConfig    config.Config
-	capabilities map[string]bool
-	store        *storage.Store
-	conn         *websocket.Conn
-	actor        *room.Actor
-	claims       auth.Claims
-	id           room.ClientID
-	pageID       int
-	send         chan room.Outbound
-	abort        chan struct{}
-	abortOnce    sync.Once
-	limits       wsClientLimits
-	events       *wsEventLimiter
-	heartbeat    time.Duration
-	pongTimeout  time.Duration
+	nativePluginEnabled func(string) bool
+	apgConfig           config.Config
+	capabilities        map[string]bool
+	store               *storage.Store
+	conn                *websocket.Conn
+	actor               *room.Actor
+	claims              auth.Claims
+	id                  room.ClientID
+	pageID              int
+	send                chan room.Outbound
+	abort               chan struct{}
+	abortOnce           sync.Once
+	limits              wsClientLimits
+	events              *wsEventLimiter
+	heartbeat           time.Duration
+	pongTimeout         time.Duration
 }
 
 func newWSClient(conn *websocket.Conn, actor *room.Actor, claims auth.Claims, pageID int, cfg config.Config) *wsClient {
@@ -203,8 +205,9 @@ func (c *wsClient) abortConnection() {
 
 func (c *wsClient) info() room.ClientInfo {
 	return room.ClientInfo{
-		Capabilities: c.capabilities,
-		ID:           c.id, UserID: c.claims.UserID, UserName: c.claims.UserName, Account: c.claims.Account,
+		NativePluginEnabled: c.nativePluginEnabled,
+		Capabilities:        c.capabilities,
+		ID:                  c.id, UserID: c.claims.UserID, UserName: c.claims.UserName, Account: c.claims.Account,
 		PageID: c.pageID, Send: c.send, Abort: c.abortConnection, Done: c.abort,
 	}
 }

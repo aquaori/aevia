@@ -42,7 +42,7 @@ func TestAPGOfficialPackageLifecycle(t *testing.T) {
 	}
 	root := filepath.Join("..", "..", "..", "..", "plugins", "official")
 	artifacts := filepath.Join(dir, "packages")
-	ids := []string{"brushes", "note-template", "palette", "scene-export", "scene-inspector", "shape-template", "shared-counter"}
+	ids := []string{"brushes", "note-template", "palette", "scene-export", "scene-inspector", "shape-template", "shared-counter", "native-brushes", "native-shapes", "native-text", "native-stickers", "native-eraser", "native-palette"}
 	for _, name := range ids {
 		unsigned := filepath.Join(artifacts, name+".apg")
 		signed := filepath.Join(artifacts, name+".signed.apg")

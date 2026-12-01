@@ -12,6 +12,7 @@ import (
 )
 
 type Server struct {
+	nativePolicy    nativeToolPolicy
 	cfg             config.Config
 	store           *storage.Store
 	registry        *room.Registry

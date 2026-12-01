@@ -64,6 +64,7 @@ describe("room UI controllers", () => {
 					activeMenu,
 				});
 				edCtrl = createRoomEditorController({
+					canSelectTool: tool => tool !== "ellipse",
 					pointerController,
 					currentTool,
 					currentColor,
@@ -105,6 +106,8 @@ describe("room UI controllers", () => {
 		edCtrl.setColor("#00ff00");
 		edCtrl.finalizeDrop();
 		expect(pointerController.value.setTool).toHaveBeenCalledWith("rectangle");
+		edCtrl.setTool("ellipse");
+		expect(pointerController.value.setTool).toHaveBeenCalledTimes(1);
 		expect(pointerController.value.setColor).toHaveBeenCalledWith("#00ff00");
 		expect(pointerController.value.finalizeDrop).toHaveBeenCalled();
 	});

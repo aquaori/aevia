@@ -88,6 +88,10 @@ func (a *Actor) handleSceneBatch(client ClientInfo, data map[string]any) {
 		return
 	}
 	for _, command := range commands {
+		if !nativeCommandEnabled(client, command) {
+			a.reject(client, "scene-batch", "PLUGIN_DISABLED", "部署管理员已停用此工具插件。", id)
+			return
+		}
 		op := sceneOperation(command)
 		kind := domain.String(op["kind"])
 		payload, _ := op["payload"].(map[string]any)

@@ -2,6 +2,9 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import RoomToolbar from "../../src/components/RoomToolbar.vue";
 import type { ApgBrushView, ApgPaletteView } from "../../src/service/apgCatalog";
+import { buildApgContributionIndex } from "../../src/service/apgCatalog";
+import { nativeCatalog } from "../fixtures/nativePlugins";
+import ApgPanel from "../../src/components/ApgPanel.vue";
 
 const brushes: ApgBrushView[] = [
 	{
@@ -31,6 +34,7 @@ const palettes: ApgPaletteView[] = [
 const mountToolbar = (props: Record<string, unknown> = {}) => {
 	const handlers = {
 		activateApgBrush: vi.fn(),
+		activateApgTool: vi.fn(),
 		toggleApgPalette: vi.fn(),
 		setColor: vi.fn(),
 		setTool: vi.fn(),
@@ -66,6 +70,31 @@ const mountToolbar = (props: Record<string, unknown> = {}) => {
 };
 
 describe("APG contribution rendering", () => {
+	it("renders native tool contributions and removes them when their plugin is disabled", async () => {
+		const index = buildApgContributionIndex(nativeCatalog);
+		const { wrapper, handlers } = mountToolbar({ activeMenu: "more", apgTools: index.tools });
+		const rectangle = wrapper.findAll("button").find(button => button.text() === "矩形")!;
+		await rectangle.trigger("click");
+		expect(handlers.activateApgTool).toHaveBeenCalledWith(index.tools.find(tool => tool.base === "rectangle"));
+		expect(wrapper.text()).toContain("✨");
+		const disabled = buildApgContributionIndex(nativeCatalog, id => id !== "aevia.native-shapes");
+		await wrapper.setProps({ apgTools: disabled.tools });
+		expect(wrapper.findAll("button").some(button => button.text() === "矩形")).toBe(false);
+		expect(wrapper.text()).toContain("文字");
+		await wrapper.setProps({ apgTools: index.tools });
+		expect(wrapper.findAll("button").some(button => button.text() === "矩形")).toBe(true);
+		wrapper.unmount();
+	});
+
+	it("shows deployment plugins as read-only, without management switches for room users", async () => {
+		const wrapper = mount(ApgPanel, { props: { catalog: nativeCatalog, enabled: () => true, busy: "", preview: null, ready: true } });
+		expect(wrapper.findAll("[data-apg-plugin]")).toHaveLength(6);
+		expect(wrapper.findAll("[data-apg-plugin] button")).toHaveLength(0);
+		expect(wrapper.emitted("toggle")).toBeUndefined();
+		expect(wrapper.findAll("[data-apg-command]")).toHaveLength(0);
+		wrapper.unmount();
+	});
+
 	it("renders a contributed brush and dispatches its native style", async () => {
 		const { wrapper, handlers } = mountToolbar();
 		const brushButton = wrapper

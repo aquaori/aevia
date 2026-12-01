@@ -60,9 +60,18 @@ type Manifest struct {
 }
 
 type Contributes struct {
+	Tools    []Tool    `json:"tools,omitempty"`
 	Palettes []Palette `json:"palettes,omitempty"`
 	Brushes  []Brush   `json:"brushes,omitempty"`
 	Commands []Command `json:"commands,omitempty"`
+}
+
+// Tools select existing host input modes; they never install executable pointer handlers.
+type Tool struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Base    string `json:"base"`
+	Sticker string `json:"sticker,omitempty"`
 }
 
 type Command struct {
@@ -151,6 +160,9 @@ func validateManifestShape(data []byte) error {
 	if err := json.Unmarshal(root["contributes"], &contributes); err != nil || contributes == nil {
 		return errors.New("contributes must be an object")
 	}
+	if _, present := contributes["tools"]; present && bytes.Equal(bytes.TrimSpace(root["manifestVersion"]), []byte("1")) {
+		return errors.New("tools require manifestVersion 2")
+	}
 	if err := validateContributionArrayShape(contributes, "palettes", []string{"id", "label", "colors"}); err != nil {
 		return err
 	}
@@ -158,6 +170,9 @@ func validateManifestShape(data []byte) error {
 		return err
 	}
 	if err := validateContributionArrayShape(contributes, "commands", []string{"id", "label"}); err != nil {
+		return err
+	}
+	if err := validateContributionArrayShape(contributes, "tools", []string{"id", "label", "base"}); err != nil {
 		return err
 	}
 	return nil
@@ -248,6 +263,9 @@ func validateContributionArrayShape(contributes map[string]json.RawMessage, fiel
 	for i, entry := range entries {
 		if entry == nil {
 			return fmt.Errorf("%s[%d] must be an object", field, i)
+		}
+		if value, present := entry["sticker"]; field == "tools" && present && (bytes.Equal(bytes.TrimSpace(value), []byte("null")) || !bytes.Equal(bytes.TrimSpace(entry["base"]), []byte(`"sticker"`))) {
+			return errors.New("sticker must be a native sticker key on the sticker tool")
 		}
 		for _, name := range required {
 			value, ok := entry[name]
@@ -354,6 +372,9 @@ func validateManifest(manifest Manifest) error {
 		return errors.New("scope must be system or user")
 	}
 	if manifest.ManifestVersion == ManifestVersion {
+		if len(manifest.Contributes.Tools) != 0 {
+			return errors.New("tools require manifestVersion 2")
+		}
 		if manifest.APIVersion != 0 || len(manifest.Permissions) != 0 || manifest.Main != "" || len(manifest.Contributes.Commands) != 0 || manifest.StateSchemaVersion != 0 {
 			return errors.New("manifestVersion 1 does not support apiVersion, permissions, main, or commands")
 		}
@@ -390,6 +411,9 @@ func validateManifest(manifest Manifest) error {
 		return fmt.Errorf("brushes exceed %d", MaxBrushesPerPlugin)
 	}
 	if manifest.Scope == "user" {
+		if len(manifest.Contributes.Tools) != 0 {
+			return errors.New("native tools require system scope")
+		}
 		if len(manifest.Contributes.Brushes) != 0 {
 			return errors.New("user-scoped plugins cannot contribute brushes")
 		}
@@ -462,6 +486,36 @@ func validateManifest(manifest Manifest) error {
 		}
 	}
 	commandIDs := make(map[string]struct{}, len(manifest.Contributes.Commands))
+	if len(manifest.Contributes.Tools) > 64 {
+		return errors.New("too many tools")
+	}
+	toolIDs := make(map[string]bool)
+	for _, tool := range manifest.Contributes.Tools {
+		if err := validateID("tool.id", tool.ID); err != nil {
+			return err
+		}
+		if err := validateText("tool.label", tool.Label); err != nil {
+			return err
+		}
+		if toolIDs[tool.ID] {
+			return errors.New("duplicate tool id")
+		}
+		toolIDs[tool.ID] = true
+		switch tool.Base {
+		case "cursor", "pen", "pencil", "highlighter", "eraser", "object-eraser", "line", "arrow", "rectangle", "rounded-rectangle", "ellipse", "text", "sticky":
+			if tool.Sticker != "" {
+				return errors.New("sticker is only valid for the sticker tool")
+			}
+		case "sticker":
+			switch tool.Sticker {
+			case "emoji/sparkles", "emoji/celebration", "emoji/thumbs-up", "emoji/idea":
+			default:
+				return errors.New("unknown native sticker")
+			}
+		default:
+			return errors.New("unknown native tool base")
+		}
+	}
 	for i, command := range manifest.Contributes.Commands {
 		if err := validateID(fmt.Sprintf("commands[%d].id", i), command.ID); err != nil {
 			return err

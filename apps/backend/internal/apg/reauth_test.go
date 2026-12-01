@@ -157,3 +157,15 @@ func TestReauthorizationChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeToolReauthorization(t *testing.T) {
+	old := Package{Manifest: Manifest{Contributes: Contributes{Tools: []Tool{{ID: "shape", Label: "Shape", Base: "rectangle"}}}}}
+	next := Package{Manifest: Manifest{Contributes: Contributes{Tools: []Tool{{ID: "shape", Label: "Shape", Base: "ellipse"}, {ID: "note", Label: "Note", Base: "sticky"}}}}}
+	changes := ReauthorizationChanges(old, next)
+	if len(changes) != 2 || changes[0] != `tool added: "note"` || changes[1] != `tool changed: "shape"` {
+		t.Fatalf("unexpected changes: %v", changes)
+	}
+	if changes := ReauthorizationChanges(next, Package{Manifest: Manifest{}}); len(changes) != 0 {
+		t.Fatalf("removing tools expanded capabilities: %v", changes)
+	}
+}

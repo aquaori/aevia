@@ -70,7 +70,7 @@ describe("createRoomPointerController", () => {
 		ctx.value = null;
 	});
 
-	const makeController = () => {
+	const makeController = (canUseTool?: (tool: EditorTool) => boolean) => {
 		const commands = ref<Command[]>([]);
 		const commandMap = new Map<string, Command>();
 		const pushCommand = vi.fn((cmd: Partial<Command>) => {
@@ -80,6 +80,7 @@ describe("createRoomPointerController", () => {
 			return { ok: true, command: full };
 		});
 		const opts = {
+			canUseTool,
 			currentTool: ref<EditorTool>("pen"),
 			currentColor: ref("#111111"),
 				currentBrushOpacity: ref<number | undefined>(undefined),
@@ -138,6 +139,14 @@ describe("createRoomPointerController", () => {
 		const controller = createRoomPointerController(opts);
 		return { controller, opts, pushCommand };
 	};
+	it("does not start a disabled default pen or restore it via an eraser colour change", async () => {
+		const {controller,opts,pushCommand} = makeController(tool => tool !== "pen");
+		await controller.startDrawing(makeMockPointerEvent("pointerdown",100,100));
+		expect(opts.isDrawing.value).toBe(false);
+		expect(pushCommand).not.toHaveBeenCalled();
+		controller.setTool("eraser"); controller.setColor("#123456");
+		expect(opts.currentTool.value).toBe("cursor");
+	});
 
 	it("draws freehand strokes, updates tool/color, and supports cancelLocalDrawing", async () => {
 		const { controller, opts, pushCommand } = makeController();

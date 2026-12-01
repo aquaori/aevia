@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.native-text",
+  "name": "文字与便签",
+  "version": "1.0.0",
+  "scope": "system",
+  "contributes": {
+    "tools": [
+      {
+        "id": "text",
+        "label": "文字",
+        "base": "text"
+      },
+      {
+        "id": "sticky",
+        "label": "便签",
+        "base": "sticky"
+      }
+    ]
+  }
+}

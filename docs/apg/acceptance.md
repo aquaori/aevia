@@ -410,3 +410,7 @@ npx tsx tests/run-system.ts --profile=single --yes "--only=case:apg-official-bus
 The extended external business case passed in run `05fa6fdf-7f7c-4ed6-be8f-d986e040b9fa` in the APG implementation worktree. It exercised component creation, version upgrade, undo/redo, both clients decoding the archived image and a late join with the plugin disabled. This is local Chromium evidence; it does not establish hosted CI, Linux or other browsers. The integrated runtime is checked separately by the managed CI profile.
 
 Current scene extensions, history and concurrency verification are summarized in [the stability implementation report](../stability-implementation.md). Earlier run tables above are historical evidence, not the final integrated source identity.
+
+## Deployment-managed native tools
+
+The app also ships `aevia.native-brushes`, `aevia.native-shapes`, `aevia.native-text`, `aevia.native-stickers`, `aevia.native-eraser` and `aevia.native-palette`. These migrate existing native tool choices and default colours into signed system plugins managed by the deployment CLI. Ordinary users and guests cannot toggle them. See [native tool migration](native-tools.md) for the supported scope and verification cases; the historical seven-package runs above predate this migration.

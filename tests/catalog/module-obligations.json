@@ -1,4 +1,6 @@
 {
+  "schemaVersion": 2,
+  "scope": "Every managed frontend, backend Go, and shared source module must be bound to executable test evidence or explicitly excluded with a reason and alternative verification.",
   "obligations": [
     {
       "id": "frontend:apps/frontend/src/App.vue",
@@ -38,6 +40,14 @@
         {
           "kind": "external",
           "caseId": "apg-official-business"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools"
+        },
+        {
+          "kind": "browser",
+          "file": "apps/frontend/tests/browser/apg-contributions.browser.spec.ts"
         }
       ]
     },
@@ -192,6 +202,14 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools"
+        },
+        {
+          "kind": "browser",
+          "file": "apps/frontend/tests/browser/apg-contributions.browser.spec.ts"
         }
       ]
     },
@@ -962,6 +980,24 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/service/nativeToolPolicy.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/service/nativeToolPolicy.ts",
+      "state": "covered",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/nativeToolPolicy.unit.spec.ts",
+          "level": "unit"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools"
+        }
+      ],
+      "owner": "apps/frontend/src/service/nativeToolPolicy.unit.spec.ts"
+    },
+    {
       "id": "frontend:apps/frontend/src/service/pageHistoryCache.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/service/pageHistoryCache.ts",
@@ -1398,6 +1434,10 @@
           "kind": "vitest",
           "file": "apps/frontend/src/views/views.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools"
         }
       ]
     },
@@ -1894,6 +1934,21 @@
       ]
     },
     {
+      "id": "go:apps/backend/internal/gateway/native_tool_policy.go",
+      "kind": "go",
+      "path": "apps/backend/internal/gateway/native_tool_policy.go",
+      "state": "covered",
+      "evidence": [
+        {
+          "kind": "go",
+          "package": "./internal/gateway",
+          "file": "apps/backend/internal/gateway/native_tool_policy_test.go",
+          "level": "unit"
+        }
+      ],
+      "owner": "apps/backend/internal/gateway/native_tool_policy_test.go"
+    },
+    {
       "id": "go:apps/backend/internal/gateway/origin.go",
       "kind": "go",
       "path": "apps/backend/internal/gateway/origin.go",
@@ -2303,6 +2358,21 @@
           "level": "unit"
         }
       ]
+    },
+    {
+      "id": "go:apps/backend/internal/room/native_tool_policy.go",
+      "kind": "go",
+      "path": "apps/backend/internal/room/native_tool_policy.go",
+      "state": "covered",
+      "evidence": [
+        {
+          "kind": "go",
+          "package": "./internal/room",
+          "file": "apps/backend/internal/room/native_tool_policy_test.go",
+          "level": "unit"
+        }
+      ],
+      "owner": "apps/backend/internal/room/native_tool_policy_test.go"
     },
     {
       "id": "go:apps/backend/internal/room/page_history.go",
@@ -2858,7 +2928,5 @@
         }
       ]
     }
-  ],
-  "schemaVersion": 2,
-  "scope": "Every managed frontend, backend Go, and shared source module must be bound to executable test evidence or explicitly excluded with a reason and alternative verification."
+  ]
 }

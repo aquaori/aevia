@@ -263,3 +263,7 @@ and what it does not.
    `tests/catalog/external-cases.ts`; do not weaken existing thresholds.
 4. Run the Go APG tests and the single Lab case.
 5. Update `docs/apg/acceptance.md` only with evidence you actually observed.
+
+## Deployment-managed native tools
+
+The app also ships `aevia.native-brushes`, `aevia.native-shapes`, `aevia.native-text`, `aevia.native-stickers`, `aevia.native-eraser` and `aevia.native-palette`. These migrate existing native tool choices and default colours into signed system plugins managed by the deployment CLI. Ordinary users and guests cannot toggle them. See [native tool migration](native-tools.md) for the supported scope and verification cases; the historical seven-package runs above predate this migration.

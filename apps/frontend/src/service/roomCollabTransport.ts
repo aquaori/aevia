@@ -44,6 +44,7 @@ type OutgoingPayload = Record<string, unknown> & {
 };
 
 interface RoomCollabTransportOptions {
+	onPluginDisabled?: () => void;
 	mergePageHistory?: (pageId: number, commands: Command[], signal: AbortSignal) => Promise<boolean>;
 	token: Ref<string>;
 	sessionExpiresAt: Ref<number | null>;
@@ -1025,6 +1026,7 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 						if (completesActivePage) void options.confirmInitScene?.();
 						if (msg.type === "page-change-complete" || msg.type === "delta-replay-complete") requestPageHistory(connection, options.currentPageId.value);
 						if (msg.type === "ack.accepted" || msg.type === "op-rejected") {
+							if (msg.type === "op-rejected" && msg.data?.code === "PLUGIN_DISABLED") options.onPluginDisabled?.();
 							const id = msg.data?.opId ?? msg.data?.cmdId;
 							const pending = typeof id === "string" ? pendingSceneOperations.get(id) as OutgoingPayload | undefined : undefined;
 							if (msg.type === "op-rejected" && pending?.commands) {

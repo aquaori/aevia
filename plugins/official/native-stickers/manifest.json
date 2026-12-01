@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.native-stickers",
+  "name": "基础贴纸",
+  "version": "1.0.0",
+  "scope": "system",
+  "contributes": {
+    "tools": [
+      {
+        "id": "sparkles",
+        "label": "星星",
+        "base": "sticker",
+        "sticker": "emoji/sparkles"
+      },
+      {
+        "id": "celebration",
+        "label": "庆祝",
+        "base": "sticker",
+        "sticker": "emoji/celebration"
+      },
+      {
+        "id": "thumbs-up",
+        "label": "点赞",
+        "base": "sticker",
+        "sticker": "emoji/thumbs-up"
+      },
+      {
+        "id": "idea",
+        "label": "灵感",
+        "base": "sticker",
+        "sticker": "emoji/idea"
+      }
+    ]
+  }
+}

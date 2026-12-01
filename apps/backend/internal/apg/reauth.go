@@ -81,6 +81,25 @@ func ReauthorizationChanges(old, next Package) []string {
 	}
 
 	oldCommands := make(map[string]Command, len(oldManifest.Contributes.Commands))
+	oldTools := make(map[string]Tool, len(oldManifest.Contributes.Tools))
+	for _, tool := range oldManifest.Contributes.Tools {
+		oldTools[tool.ID] = tool
+	}
+	addedTools, changedTools := make([]string, 0), make([]string, 0)
+	for _, tool := range nextManifest.Contributes.Tools {
+		previous, exists := oldTools[tool.ID]
+		if !exists {
+			addedTools = append(addedTools, tool.ID)
+		} else if previous != tool {
+			changedTools = append(changedTools, tool.ID)
+		}
+	}
+	for _, id := range sortedStrings(addedTools) {
+		changes = append(changes, fmt.Sprintf("tool added: %q", id))
+	}
+	for _, id := range sortedStrings(changedTools) {
+		changes = append(changes, fmt.Sprintf("tool changed: %q", id))
+	}
 	for _, command := range oldManifest.Contributes.Commands {
 		oldCommands[command.ID] = command
 	}

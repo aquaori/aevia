@@ -14,6 +14,7 @@ interface PointerControllerLike {
 }
 
 interface RoomEditorControllerOptions {
+	canSelectTool?: (tool: Tool) => boolean;
 	pointerController: Ref<PointerControllerLike | null>;
 	currentTool: Ref<Tool>;
 	currentColor: Ref<string>;
@@ -29,6 +30,7 @@ interface RoomEditorControllerOptions {
 export const createRoomEditorController = (options: RoomEditorControllerOptions) => {
 	const emitHook = useRoomSessionEmitHook();
 	const setTool = (tool: Tool) => {
+		if (options.canSelectTool && !options.canSelectTool(tool)) return;
 		if (tool === "pen" || tool === "pencil" || tool === "highlighter") {
 			options.currentBrushOpacity.value = undefined;
 		}

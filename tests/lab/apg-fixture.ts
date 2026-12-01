@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export const OFFICIAL_APG_IDS = ["brushes", "note-template", "palette", "scene-export", "scene-inspector", "shape-template", "shared-counter"] as const;
+export const OFFICIAL_APG_IDS = ["brushes", "note-template", "palette", "scene-export", "scene-inspector", "shape-template", "shared-counter", "native-brushes", "native-shapes", "native-text", "native-stickers", "native-eraser", "native-palette"] as const;
 
 export function provisionApgFixture(root: string, dir: string, env: NodeJS.ProcessEnv) {
   mkdirSync(dir, { recursive: true });
