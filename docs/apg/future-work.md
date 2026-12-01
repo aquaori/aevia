@@ -1,0 +1,13 @@
+# APG scene extensions
+
+The three previously deferred scene capabilities now have an implementation. This does not mark the entire APG product or every deployment platform as accepted. Historical acceptance runs are retained in [acceptance.md](acceptance.md).
+
+- Atomic output: `scene-batch` contains 1–8 operations sharing a page and history group. The SQLite transaction commits every member, the batch identity, room sequence and required client capabilities together. Replay publishes one event. A durable retry with identical author/content returns the original ACK; conflicting identities are rejected. The browser persists and retries the entire pending batch and removes every optimistic member after rejection.
+- Scene images: the host supplies package identity; requests identify an archived asset by path, digest, MIME and dimensions. The gateway checks the enabled trusted system plugin and the archived bytes before new writes. PNG, JPEG and WebP are supported, up to 4096 pixels per dimension and 4 MiB at the scene validation boundary; existing package/entry limits still apply and may be lower. The main and canvas worker renderers share asynchronous verification/decoding, four concurrent loads and a 64 MiB decoded budget. Missing or failed resources have a fixed placeholder. Archives remain necessary for replay after plugin disablement.
+- Semantic components: `component.create` stores bounded data and 1–8 native fallback elements as a single scene element. `component.replace` upgrades its descriptor while preserving identity, transform and stacking position. Schema versions cannot decrease. Replaying and undoing needs no plugin execution. Nested components and path fallbacks are excluded. Scene reads expose detached, bounded component metadata.
+
+`scene-batch-v1`, `scene-image-v1` and `scene-component-v1` are advertised by new clients. A new write requires support from every online peer, and the required capabilities are persisted for subsequent joins. Deploy backend and frontend together; downgrading clients after these writes is deliberately rejected rather than silently losing scene content.
+
+The official shape-template demonstrates images, components and an upgrade command. Unit tests cover replay/undo, Render IR round trips, image verification and failed sends; Go tests cover transaction rollback, retry identities and capability persistence; the external APG business case checks two browsers and replay after disablement.
+
+Remaining validation: Linux lifecycle/race execution, browser-engine matrix, repeated fixed-host performance acceptance and natural Nightly observations. Resource-budget placeholders and actual package limits are product limits, not proof that arbitrary large image catalogs are supported.

@@ -14,9 +14,11 @@ interface PointerControllerLike {
 }
 
 interface RoomEditorControllerOptions {
+	canSelectTool?: (tool: Tool) => boolean;
 	pointerController: Ref<PointerControllerLike | null>;
 	currentTool: Ref<Tool>;
 	currentColor: Ref<string>;
+	currentBrushOpacity: Ref<number | undefined>;
 	activeMenu: Ref<ActiveMenu>;
 	transformingCmdIds: Ref<Set<string>>;
 	transformAnim: Ref<TransformAnimState | null>;
@@ -28,6 +30,10 @@ interface RoomEditorControllerOptions {
 export const createRoomEditorController = (options: RoomEditorControllerOptions) => {
 	const emitHook = useRoomSessionEmitHook();
 	const setTool = (tool: Tool) => {
+		if (options.canSelectTool && !options.canSelectTool(tool)) return;
+		if (tool === "pen" || tool === "pencil" || tool === "highlighter") {
+			options.currentBrushOpacity.value = undefined;
+		}
 		if (options.pointerController.value) {
 			options.pointerController.value.setTool(tool);
 			emitHook("tool:changed", { tool });

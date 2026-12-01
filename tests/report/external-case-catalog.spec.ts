@@ -7,11 +7,13 @@ describe("external case catalog", () => {
 
 	it("keeps the PR-required external case set explicit", () => {
 		expect(CI_REQUIRED_EXTERNAL_CASE_IDS).toEqual([
+			"native-plugin-tools",
 			"harness-health",
 			"correctness-smoke",
 			"concurrent-crossing-visual-consistency",
 			"late-joiner-visual-consistency",
 			"protocol-multipage-isolation",
+			"apg-official-business",
 		]);
 		expect(Object.values(EXTERNAL_CASES).length).toBeGreaterThanOrEqual(CI_REQUIRED_EXTERNAL_CASE_IDS.length);
 	});

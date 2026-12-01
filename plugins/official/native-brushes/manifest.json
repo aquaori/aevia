@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.native-brushes",
+  "name": "基础画笔",
+  "version": "1.0.0",
+  "scope": "system",
+  "contributes": {
+    "tools": [
+      {
+        "id": "pen",
+        "label": "钢笔",
+        "base": "pen"
+      },
+      {
+        "id": "pencil",
+        "label": "铅笔",
+        "base": "pencil"
+      },
+      {
+        "id": "highlighter",
+        "label": "荧光笔",
+        "base": "highlighter"
+      }
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { analyzeChangeObligations } from "../tests/lab/change-obligations";
+import changeObligations from "../tests/lab/change-obligations.ts";
+const { analyzeChangeObligations } = changeObligations;
 
 const parseCliArgs = () => {
 	const args = process.argv.slice(2);

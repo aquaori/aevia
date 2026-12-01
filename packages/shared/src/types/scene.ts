@@ -4,6 +4,7 @@ import type { AabbBox, Point } from "./collab";
 export const SCENE_SCHEMA_VERSION = 2 as const;
 
 export type SceneOperationKind =
+	| "component.replace"
 	| "element.create"
 	| "element.append"
 	| "element.transform"
@@ -14,8 +15,29 @@ export type SceneOperationKind =
 	| "history.toggle"
 	| "page.clear";
 
-export type PrimitiveRecipeId = "stroke" | "shape" | "glyph" | "bitmap";
-export type ElementKind = "path" | "shape" | "text" | "sticky" | "sticker";
+export interface ApgImageAsset {
+	kind: "apg-image";
+	pluginId: string;
+	packageDigest: string;
+	path: string;
+	contentHash: string;
+	mime: "image/png" | "image/jpeg" | "image/webp";
+	width: number;
+	height: number;
+}
+
+export interface SceneComponent {
+	componentId: string;
+	componentType: string;
+	schemaVersion: number;
+	pluginId: string;
+	packageDigest: string;
+	data: unknown;
+	fallback: SceneElementDescriptor[];
+}
+
+export type PrimitiveRecipeId = "stroke" | "shape" | "glyph" | "bitmap" | "image" | "component";
+export type ElementKind = "path" | "shape" | "text" | "sticky" | "sticker" | "image" | "component";
 export type StrokePattern = "solid" | "dashed" | "dotted" | "dash-dot" | "double";
 export type ShapeKind = "line" | "arrow" | "rectangle" | "rounded-rectangle" | "ellipse";
 export type EditorTool =
@@ -63,7 +85,8 @@ export interface SceneElementDescriptor {
 	text?: string;
 	textLayout?: { version: 1; referenceWidth: number; aspectRatio: number };
 	sticker?: string;
-	asset?: { key: string; version: 1 };
+	asset?: { key: string; version: 1 } | ApgImageAsset;
+	component?: SceneComponent;
 }
 
 export interface ElementCreatePayload {
@@ -163,6 +186,7 @@ interface SceneOperationBase {
 }
 
 export type SceneOperationEnvelopeV2 =
+	| (SceneOperationBase & { kind: "component.replace"; payload: { descriptor: SceneElementDescriptor } })
 	| (SceneOperationBase & { kind: "element.create"; payload: ElementCreatePayload })
 	| (SceneOperationBase & { kind: "element.append"; payload: ElementAppendPayload })
 	| (SceneOperationBase & { kind: "element.transform"; payload: ElementTransformPayload })

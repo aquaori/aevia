@@ -9,6 +9,7 @@ import {
 } from "@collaborative-whiteboard/shared";
 import type { InitRenderChunkCommandDictionaryEntry } from "../service/collabDispatcherTypes";
 import { SceneEngine } from "../scene/sceneEngine";
+import { onSceneImageReady } from "../scene/imageResources";
 import { sortInSteps } from "../scene/sceneCore";
 import { applyRenderIRDelta, type RenderIRFrame } from "../scene/renderIR";
 import { encodeRenderIR } from "../scene/renderIRCodec";
@@ -82,6 +83,13 @@ let currentTransformingIds = new Set<string>();
 const activeStrokeIds = new Set<string>();
 const sceneCommands = new Map<string, Command>();
 const sceneEngine = new SceneEngine();
+onSceneImageReady(asset => {
+	const rects = sceneEngine.invalidateImage(asset).map(box => ({ minX: box.minX * viewport.width, minY: box.minY * viewport.height,
+		maxX: box.maxX * viewport.width, maxY: box.maxY * viewport.height, width: box.width * viewport.width, height: box.height * viewport.height }));
+	if (rects.length === 0) return;
+	deferredMessages.push(new MessageEvent("message", { data: { type: "render-dirty-regions", data: { pageId: currentPageId, rects, transformingCmdIds: [...currentTransformingIds] } } }));
+	drainDeferredMessages();
+});
 let exportedRenderFrame: RenderIRFrame | null = null;
 let exportedRenderEpoch = -1;
 let presentedRevision: number | null = null;
@@ -675,8 +683,12 @@ let pendingSceneDirty: Rect[] = [];
 let pendingSceneRenderFrame: number | null = null;
 
 const flushSceneRender = (allowDuringSceneTask = false) => {
-	// Animation callbacks can run between slices; do not paint a half-built scene.
-	if (!allowDuringSceneTask && sceneTaskInProgress) return;
+	if (activeSceneBatch || (!allowDuringSceneTask && sceneTaskInProgress)) {
+		if (pendingSceneRenderFrame !== null) cancelAnimationFrame(pendingSceneRenderFrame);
+		pendingSceneRenderFrame = null;
+		return;
+	}
+	// A consumed animation callback must be cleared so completion can schedule it again.
 	if (pendingSceneRenderFrame !== null) cancelAnimationFrame(pendingSceneRenderFrame);
 	pendingSceneRenderFrame = null;
 	if (pendingSceneDirty.length === 0 || !mainCtx) {
@@ -702,7 +714,7 @@ function* renderSceneOperation(operation: SceneOperationEnvelopeV2): Generator<v
 		: null;
 	const ids = new Set(historyImpact?.elementIds ?? operationElementIds(operation));
 	const appendOnly = sceneEngine.canAppendWithoutRebuild(operation);
-	const canPaintNewAtoms = currentTransformingIds.size === 0 && pendingSceneDirty.length === 0 && !unpaintedSceneState &&
+	const canPaintNewAtoms = activeSceneBatch === null && currentTransformingIds.size === 0 && pendingSceneDirty.length === 0 && !unpaintedSceneState &&
 		!sceneEngine.operationMayRebuild(operation) &&
 		(operation.kind === "element.create" && operation.payload.descriptor.elementKind === "path" && operation.payload.descriptor.toolId === "pen" ||
 			operation.kind === "element.append" && sceneEngine.canAppendWithoutRebuild(operation, true));
@@ -1297,6 +1309,7 @@ function drainDeferredMessages() {
 		deferredMessages.length = 0;
 		deferredMessageHead = 0;
 		drainingMessages = false;
+		if (pendingSceneDirty.length > 0 && pendingSceneRenderFrame === null) pendingSceneRenderFrame = requestAnimationFrame(() => flushSceneRender());
 	};
 	runSlice();
 }

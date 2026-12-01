@@ -138,15 +138,52 @@ CREATE TABLE IF NOT EXISTS commands (
   FOREIGN KEY(room_id) REFERENCES rooms(room_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS apg_room_state (
+  room_id TEXT NOT NULL,
+  plugin_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  schema_version INTEGER NOT NULL DEFAULT 0,
+  value TEXT NOT NULL,
+  PRIMARY KEY(room_id,plugin_id),
+  FOREIGN KEY(room_id) REFERENCES rooms(room_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS server_state (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS scene_batches (
+  room_id TEXT NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  room_seq INTEGER NOT NULL,
+  PRIMARY KEY(room_id,batch_id)
+);
+CREATE TABLE IF NOT EXISTS room_capabilities (
+  room_id TEXT NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE,
+  capability TEXT NOT NULL,
+  PRIMARY KEY(room_id,capability)
+);
+
 CREATE INDEX IF NOT EXISTS idx_commands_room_id_id ON commands(room_id, id);
 CREATE INDEX IF NOT EXISTS idx_commands_room_id_cmd_id ON commands(room_id, cmd_id);
 CREATE INDEX IF NOT EXISTS idx_commands_room_page ON commands(room_id, page_id);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+	// Existing deployments predate shared-state schema versioning; add the column in place.
+	var hasColumn int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('apg_room_state') WHERE name='schema_version'").Scan(&hasColumn); err != nil {
+		return err
+	}
+	if hasColumn == 0 {
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE apg_room_state ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	return nil
 }

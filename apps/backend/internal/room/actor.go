@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sort"
 	"sync"
 	"time"
 
@@ -51,78 +50,6 @@ func readSnapshot(snapshot *storage.ReadSnapshot, ctx context.Context, cancel co
 	return snapshot.Commands(ctx)
 }
 
-// Load pre-clear history only after the client has finished its initial scene.
-// The history stream uses the pinned room sequence and shares the normal ordered
-// outbound queue with live operations, without blocking the room actor.
-func (a *Actor) loadPageHistory(client ClientInfo, data map[string]any) {
-	requestID := domain.String(data["requestId"])
-	page, ok := domain.Int(data["pageId"])
-	if requestID == "" || !ok || page != client.PageID {
-		return
-	}
-	watermark, cleared := a.state.ClearBefore[page]
-	if !cleared {
-		version := a.state.RoomSeq
-		go func() {
-			sender := &streamSender{out: client.Send, abort: client.Abort, done: client.Done, wait: true}
-			sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-meta", Data: map[string]any{"requestId": requestID, "pageId": page, "snapshotVersion": version, "resumed": false}}})
-			sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-complete", Data: map[string]any{"requestId": requestID, "pageId": page}}})
-		}()
-		return
-	}
-	snapshot, ctx, cancel, err := a.pinSnapshotFor(2 * time.Minute)
-	if err != nil {
-		go func() {
-			sender := &streamSender{out: client.Send, abort: client.Abort, done: client.Done, wait: true}
-			sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-failed", Data: map[string]any{"requestId": requestID, "pageId": page}}})
-		}()
-		return
-	}
-	hidden := hiddenClearedPaths(a.state.Commands, map[int]sceneOrderKey{page: watermark})
-	ids := make([]string, 0)
-	for _, cmd := range a.state.Commands {
-		p, valid := cmd.PageID()
-		if valid && p == page && (!commandVisibleAfterClear(cmd, map[int]sceneOrderKey{page: watermark}) || isHiddenPathAppend(cmd, hidden)) {
-			ids = append(ids, cmd.ID())
-		}
-	}
-	sort.Strings(ids)
-	version := a.state.RoomSeq
-	requestedVersion, validVersion := domain.Int(data["snapshotVersion"])
-	cursor := domain.String(data["cursor"])
-	resumed := validVersion && uint64(requestedVersion) == version && cursor != ""
-	startIndex := 0
-	if resumed {
-		startIndex = sort.SearchStrings(ids, cursor)
-		for startIndex < len(ids) && ids[startIndex] <= cursor {
-			startIndex++
-		}
-	}
-	go func() {
-		defer func() { snapshot.Close(); cancel(); <-snapshotSlots }()
-		sender := &streamSender{out: client.Send, abort: client.Abort, done: client.Done, wait: true}
-		sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-meta", Data: map[string]any{"requestId": requestID, "pageId": page, "snapshotVersion": version, "resumed": resumed}}})
-		for start := startIndex; start < len(ids); start += 32 {
-			end := min(start+32, len(ids))
-			commands, err := snapshot.CommandsByID(ctx, ids[start:end])
-			if err != nil || len(commands) != end-start {
-				sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-failed", Data: map[string]any{"requestId": requestID, "pageId": page}}})
-				return
-			}
-			sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-chunk", Data: map[string]any{"requestId": requestID, "pageId": page, "cursor": ids[end-1], "commands": commands}}})
-			if sender.failed {
-				return
-			}
-			select {
-			case <-client.Done:
-				return
-			case <-time.After(time.Millisecond):
-			}
-		}
-		sendStreamOutbound(sender, Outbound{JSON: Envelope{Type: "page-history-complete", Data: map[string]any{"requestId": requestID, "pageId": page}}})
-	}()
-}
-
 // ErrActorStopped is returned when an operation targets a room actor whose loop
 // has already exited (idle eviction or shutdown). Callers should treat it as a
 // retryable condition: the registry mints a fresh actor on the next lookup.
@@ -135,28 +62,30 @@ var ErrActorBusy = errors.New("room actor busy")
 var ErrRoomAccessRevoked = errors.New("room access revoked")
 
 type Actor struct {
-	roomID              string
-	store               *storage.Store
-	cfg                 config.Config
-	inbox               chan actorMessage
-	realtime            chan actorMessage
-	realtimeWake        chan struct{}
-	realtimeMu          sync.Mutex
-	pendingRealtime     map[string]clientEventMessage
-	noticeMu            sync.Mutex
-	notices             []notifyUserMessage
-	noticeWake          chan struct{}
-	done                chan struct{}
-	release             func(*Actor)
-	writeFailures       chan error
-	state               State
-	builder             SnapshotBuilder
-	metrics             Metrics
-	draining            bool
-	pressureLevel       pressureLevel
-	pressureLastSent    time.Time
-	pressureLastChecked time.Time
-	pressureLastMetrics MetricsSnapshot
+	historySessions      map[ClientID]*pageHistorySession
+	requiredCapabilities map[string]bool
+	roomID               string
+	store                *storage.Store
+	cfg                  config.Config
+	inbox                chan actorMessage
+	realtime             chan actorMessage
+	realtimeWake         chan struct{}
+	realtimeMu           sync.Mutex
+	pendingRealtime      map[string]clientEventMessage
+	noticeMu             sync.Mutex
+	notices              []notifyUserMessage
+	noticeWake           chan struct{}
+	done                 chan struct{}
+	release              func(*Actor)
+	writeFailures        chan error
+	state                State
+	builder              SnapshotBuilder
+	metrics              Metrics
+	draining             bool
+	pressureLevel        pressureLevel
+	pressureLastSent     time.Time
+	pressureLastChecked  time.Time
+	pressureLastMetrics  MetricsSnapshot
 }
 
 // NewActor loads room state and starts the actor loop. release is invoked once,
@@ -174,24 +103,29 @@ func NewActor(ctx context.Context, store *storage.Store, cfg config.Config, room
 	if err != nil {
 		return nil, err
 	}
+	required, err := store.RoomCapabilities(ctx, roomID)
+	if err != nil {
+		return nil, err
+	}
 	if release == nil {
 		release = func(*Actor) {}
 	}
 	actor := &Actor{
-		roomID:          roomID,
-		store:           store,
-		cfg:             cfg,
-		inbox:           make(chan actorMessage, cfg.RoomReliableQueue),
-		realtime:        make(chan actorMessage, cfg.RoomRealtimeQueue),
-		realtimeWake:    make(chan struct{}, 1),
-		pendingRealtime: make(map[string]clientEventMessage),
-		noticeWake:      make(chan struct{}, 1),
-		done:            make(chan struct{}),
-		release:         release,
-		writeFailures:   make(chan error, 1),
-		state:           NewState(roomData, commands),
-		builder:         NewSnapshotBuilder(cfg),
-		pressureLevel:   pressureNormal,
+		requiredCapabilities: required,
+		roomID:               roomID,
+		store:                store,
+		cfg:                  cfg,
+		inbox:                make(chan actorMessage, cfg.RoomReliableQueue),
+		realtime:             make(chan actorMessage, cfg.RoomRealtimeQueue),
+		realtimeWake:         make(chan struct{}, 1),
+		pendingRealtime:      make(map[string]clientEventMessage),
+		noticeWake:           make(chan struct{}, 1),
+		done:                 make(chan struct{}),
+		release:              release,
+		writeFailures:        make(chan error, 1),
+		state:                NewState(roomData, commands),
+		builder:              NewSnapshotBuilder(cfg),
+		pressureLevel:        pressureNormal,
 	}
 	go actor.loop()
 	return actor, nil
@@ -462,11 +396,13 @@ func (a *Actor) handle(msg actorMessage) bool {
 			sendOutbound(client.Send, Outbound{JSON: Envelope{Type: m.Type, Data: map[string]any{"role": m.Role}}})
 			if m.Close {
 				sendOutbound(client.Send, Outbound{Close: true})
-				delete(a.state.Clients, id)
+				a.handleLeave(leaveMessage{ClientID: id})
 			}
 		}
 	case clientEventMessage:
 		a.handleClientEvent(m)
+	case apgStateNotice:
+		a.broadcastAll(Envelope{Type: "apg.state.changed", Data: map[string]any{"pluginId": m.PluginID, "digest": m.Digest, "revision": m.Revision}}, nil)
 	case pageChangeMessage:
 		a.handlePageChange(m)
 	case snapshotRequest:
@@ -519,6 +455,12 @@ func drainOutbound(ch chan Outbound) {
 }
 
 func (a *Actor) handleJoin(msg joinMessage) {
+	for capability := range a.requiredCapabilities {
+		if !msg.Client.Capabilities[capability] {
+			msg.Reply <- JoinResult{err: ErrClientUpgradeRequired}
+			return
+		}
+	}
 	client := msg.Client
 	currentRole := ""
 	if client.Done != nil {
@@ -704,6 +646,7 @@ func decideResume(buffer *DeltaBuffer, last, head uint64) (string, []DeltaEvent)
 }
 
 func (a *Actor) handleLeave(msg leaveMessage) {
+	a.cancelPageHistory(msg.ClientID)
 	client, ok := a.state.Clients[msg.ClientID]
 	if !ok {
 		return
@@ -715,6 +658,7 @@ func (a *Actor) handleLeave(msg leaveMessage) {
 }
 
 func (a *Actor) handlePageChange(msg pageChangeMessage) {
+	a.cancelPageHistory(msg.ClientID)
 	client, ok := a.state.Clients[msg.ClientID]
 	if !ok {
 		return

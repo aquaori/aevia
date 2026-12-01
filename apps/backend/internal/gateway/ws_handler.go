@@ -90,7 +90,13 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(s.cfg.WSMaxPayloadBytes)
 
 	client := newWSClient(conn, actor, claims, initialPageID(r), s.cfg)
+	client.capabilities = make(map[string]bool)
+	for _, capability := range strings.Split(r.URL.Query().Get("capabilities"), ",") {
+		client.capabilities[capability] = true
+	}
 	client.store = s.store
+	client.apgConfig = s.cfg
+	client.nativePluginEnabled = s.nativePluginEnabled
 	// Start consuming the outbound queue before Join builds the initial stream.
 	// Otherwise a large snapshot can fill the bounded queue before writePump has
 	// started, causing init chunks (including init-complete) to be dropped.
@@ -103,6 +109,10 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	result, err := actor.Join(client.info(), client.pageID, lastRoomSeq(r))
 	if err != nil {
 		reason := "room busy"
+		if errors.Is(err, room.ErrClientUpgradeRequired) {
+			_ = conn.Close(websocket.StatusPolicyViolation, "UPGRADE_REQUIRED")
+			return
+		}
 		if errors.Is(err, room.ErrActorStopped) {
 			reason = "room restarting"
 		} else if errors.Is(err, room.ErrRoomAccessRevoked) {
@@ -147,19 +157,22 @@ func lastRoomSeq(r *http.Request) uint64 {
 }
 
 type wsClient struct {
-	store       *storage.Store
-	conn        *websocket.Conn
-	actor       *room.Actor
-	claims      auth.Claims
-	id          room.ClientID
-	pageID      int
-	send        chan room.Outbound
-	abort       chan struct{}
-	abortOnce   sync.Once
-	limits      wsClientLimits
-	events      *wsEventLimiter
-	heartbeat   time.Duration
-	pongTimeout time.Duration
+	nativePluginEnabled func(string) bool
+	apgConfig           config.Config
+	capabilities        map[string]bool
+	store               *storage.Store
+	conn                *websocket.Conn
+	actor               *room.Actor
+	claims              auth.Claims
+	id                  room.ClientID
+	pageID              int
+	send                chan room.Outbound
+	abort               chan struct{}
+	abortOnce           sync.Once
+	limits              wsClientLimits
+	events              *wsEventLimiter
+	heartbeat           time.Duration
+	pongTimeout         time.Duration
 }
 
 func newWSClient(conn *websocket.Conn, actor *room.Actor, claims auth.Claims, pageID int, cfg config.Config) *wsClient {
@@ -192,7 +205,9 @@ func (c *wsClient) abortConnection() {
 
 func (c *wsClient) info() room.ClientInfo {
 	return room.ClientInfo{
-		ID: c.id, UserID: c.claims.UserID, UserName: c.claims.UserName, Account: c.claims.Account,
+		NativePluginEnabled: c.nativePluginEnabled,
+		Capabilities:        c.capabilities,
+		ID:                  c.id, UserID: c.claims.UserID, UserName: c.claims.UserName, Account: c.claims.Account,
 		PageID: c.pageID, Send: c.send, Abort: c.abortConnection, Done: c.abort,
 	}
 }

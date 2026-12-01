@@ -1,0 +1,14 @@
+{
+  "kind": "image.create",
+  "box": {
+    "x": 0.78,
+    "y": 0.08,
+    "width": 0.12,
+    "height": 0.12
+  },
+  "assetPath": "assets/badge.png",
+  "contentHash": "3a5dbae4c5eeea5d347afd19fa92552cb43d1425851be7d9d7c44a25235ddead",
+  "mime": "image/png",
+  "width": 32,
+  "height": 32
+}

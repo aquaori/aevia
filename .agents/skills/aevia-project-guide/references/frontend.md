@@ -153,3 +153,15 @@ For user-visible canvas behavior, prefer an external E2E smoke only when local s
 ```powershell
 cmd /c npm run test:e2e:smoke
 ```
+
+## Background history merge
+
+`service/historyScheduling.ts` owns task-boundary yielding and sliced sort. `store/commandIndex.ts` preserves the public Map identity during detached history publication. `commandStore.mergePageHistory` journals live inserts and checks window generations. `pageHistoryCache.ts` appends immutable IndexedDB blocks and atomically advances cursors; transport ACK credit follows processing/persistence. Keep history work separate from render replay.
+
+Presence joins/leaves reuse the `room-presence` toast ID in `collabPresenceHandlers.ts`; allocating one toast per peer makes notification updates dominate large join bursts. APG create/replace output uses `renderWorkerBridge.batchSceneUpdates` to retain one worker-message boundary.
+
+Activity notices for V2 clear and page creation stay silent during delta replay. Clear notice IDs use a bounded recent set independent of `commandMap`, which only contains the loaded page window.
+
+## Deployment-managed native tools
+
+`service/nativeToolPolicy.ts` requires enabled system packages from the backend catalog for native input, including the default pen. Never add browser-bundled fallback tools or personal switches for `plugins/official/native-*`. On revocation, the pointer controller cancels the local gesture and returns to selection. Keyboard, presets and colour changes cannot restore a disabled pen. Replay definitions stay in `scene/toolRegistry.ts`. Setup uses `npm run apg:setup-native`; the external `native-plugin-tools` case verifies CLI revocation across guest browsers, forged writes and replay.

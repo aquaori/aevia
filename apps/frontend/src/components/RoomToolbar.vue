@@ -1,6 +1,6 @@
 <!-- File role: toolbar UI plus local toolbar-only interactions like dragging, sliders, and color picking. -->
 <script setup lang="ts">
-	import { ref, onMounted, onUnmounted } from "vue";
+	import { computed, ref, onMounted, onUnmounted } from "vue";
 	import {
 		Pencil,
 		Eraser,
@@ -24,30 +24,12 @@
 		Shapes,
 	} from "lucide-vue-next";
 	import type { EditorTool, StrokePattern } from "@collaborative-whiteboard/shared";
+	import type { ApgBrushView, ApgPaletteView, ApgToolView } from "../service/apgCatalog";
 	import { builtinToolRegistry } from "../scene/toolRegistry";
-	import { stickerAssets } from "../scene/stickerAssets";
+	import { resolveStickerAsset } from "../scene/stickerAssets";
 	type Tool = EditorTool;
 	type ActiveMenu = "pen" | "eraser" | "color" | "more" | null;
-	const penTools = builtinToolRegistry.list().filter((tool) => tool.inputMode === "freehand").map((tool) => ({ ...tool, id: tool.id as Tool }));
-	const moreTools = [
-		...builtinToolRegistry.list().filter((tool) => ["shape", "text"].includes(tool.inputMode)).map((tool) => ({ id: tool.id as Tool, label: tool.label })),
-		...builtinToolRegistry.list().filter((tool) => tool.id === "object-eraser").map((tool) => ({ id: tool.id as Tool, label: tool.label })),
-	];
 	const stickerTrayOpen = ref(false);
-	const COLORS = [
-		"#000000",
-		"#ef4444",
-		"#f97316",
-		"#fbbf24",
-		"#84cc16",
-		"#22c55e",
-		"#06b6d4",
-		"#3b82f6",
-		"#6366f1",
-		"#a855f7",
-		"#ec4899",
-		"#ffffff",
-	] as const;
 
 	const props = defineProps<{
 		activeMenu: ActiveMenu;
@@ -56,6 +38,10 @@
 		currentSize: number;
 		currentStrokePattern: StrokePattern;
 		currentSticker: string;
+		apgPalettes?: ApgPaletteView[];
+		apgBrushes?: ApgBrushView[];
+		apgTools?: ApgToolView[];
+		activateApgTool?: (tool: ApgToolView) => void;
 		isFullscreen: boolean;
 		isToolbarCollapsed: boolean;
 		snapToShape?: boolean;
@@ -63,6 +49,8 @@
 		toggleMenu: (menu: "pen" | "eraser" | "color" | "more") => void;
 		setTool: (tool: Tool) => void;
 		setColor: (color: string) => void;
+		activateApgBrush?: (brush: ApgBrushView) => void;
+		toggleApgPalette?: (pluginId: string, enabled: boolean) => void;
 		setStrokePattern: (pattern: StrokePattern) => void;
 		setSticker: (sticker: string) => void;
 		clearCanvas: () => void;
@@ -73,6 +61,12 @@
 		onToggleCollapsed: (collapsed: boolean) => void;
 		onToggleSnapToShape?: (enabled: boolean) => void;
 	}>();
+
+	const penTools = computed(() => (props.apgTools ?? []).filter(tool => builtinToolRegistry.get(tool.base)?.inputMode === "freehand"));
+	const moreTools = computed(() => (props.apgTools ?? []).filter(tool => !["cursor", "eraser", "sticker"].includes(tool.base) && builtinToolRegistry.get(tool.base)?.inputMode !== "freehand")
+		.map(tool => ({ ...tool, contribution: tool })));
+	const stickerTools = computed(() => (props.apgTools ?? []).filter(tool => tool.base === "sticker")
+		.map(tool => ({ ...tool, contribution: tool, stickerValue: tool.sticker ? resolveStickerAsset(tool.sticker, 1)!.value : "" })));
 
 	const THUMB_WIDTH = 56;
 	const PADDING = 4;
@@ -234,12 +228,25 @@
 							<div class="grid grid-cols-3 gap-1.5 mb-3">
 								<button
 									v-for="tool in penTools"
-									:key="tool.id"
-									@click="props.setTool(tool.id)"
+									:data-apg-tool="tool.pluginId + ':' + tool.id"
+									:key="tool.pluginId + tool.id"
+									@click="props.activateApgTool?.(tool)"
 									class="rounded-xl px-2 py-2 text-xs font-semibold transition-all cursor-pointer"
-									:class="props.currentTool === tool.id ? 'af-room-tool-active' : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-700'"
+									:class="props.currentTool === tool.base ? 'af-room-tool-active' : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-700'"
 								>{{ tool.label }}</button>
 							</div>
+								<div v-if="props.apgBrushes?.length" class="mb-3 border-t border-slate-100 pt-2">
+									<div class="mb-1.5 text-[10px] font-semibold text-slate-400">插件画笔</div>
+									<div class="grid grid-cols-2 gap-1">
+										<button
+											v-for="brush in props.apgBrushes"
+											:key="brush.pluginId + ':' + brush.id"
+											@click="props.activateApgBrush?.(brush)"
+											class="rounded-lg bg-slate-50 px-2 py-1.5 text-left text-[10px] font-medium text-slate-600 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
+											:title="brush.pluginName"
+										>{{ brush.label }}</button>
+									</div>
+								</div>
 							<div
 								class="text-[10px] hmd:text-xs font-bold text-slate-400 mb-1.5 hmd:mb-2 flex justify-between"
 							>
@@ -283,7 +290,10 @@
 						</div>
 					</transition>
 					<button
+						v-if="penTools.length"
 						@click="props.toggleMenu('pen')"
+						title="画笔工具"
+						aria-label="画笔工具"
 						class="p-2 hmd:p-3 cursor-pointer rounded-xl active:scale-95 transition-all relative z-10"
 						:class="
 							['pen', 'pencil', 'highlighter'].includes(props.currentTool) && props.activeMenu !== 'more'
@@ -353,6 +363,7 @@
 						</div>
 					</transition>
 					<button
+						v-if="props.apgTools?.some(tool => tool.base === 'eraser')"
 						@click="props.toggleMenu('eraser')"
 						class="p-2 hmd:p-3 cursor-pointer rounded-xl active:scale-95 transition-all relative z-10"
 						:class="
@@ -381,24 +392,27 @@
 							<div class="grid grid-cols-4 gap-1">
 								<button
 									v-for="item in moreTools"
-									:key="item.id"
+									:data-apg-tool="item.pluginId + ':' + item.id"
+									:key="item.pluginId + item.id"
 									type="button"
-									@click="stickerTrayOpen = false; props.setTool(item.id)"
+									@click="stickerTrayOpen = false; props.activateApgTool?.(item.contribution)"
 									class="flex flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition-all cursor-pointer"
-									:class="props.currentTool === item.id ? 'af-room-tool-active' : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-700'"
+									:class="props.currentTool === item.base ? 'af-room-tool-active' : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-700'"
 								>
-									<Minus v-if="item.id === 'line'" class="w-4 h-4" />
-									<ArrowUpRight v-else-if="item.id === 'arrow'" class="w-4 h-4" />
-									<Square v-else-if="item.id === 'rectangle' || item.id === 'rounded-rectangle'" class="w-4 h-4" />
-									<Circle v-else-if="item.id === 'ellipse'" class="w-4 h-4" />
-									<Type v-else-if="item.id === 'text'" class="w-4 h-4" />
-									<StickyNote v-else-if="item.id === 'sticky'" class="w-4 h-4" />
+									<MousePointer2 v-if="item.base === 'cursor'" class="w-4 h-4" />
+									<Minus v-else-if="item.base === 'line'" class="w-4 h-4" />
+									<ArrowUpRight v-else-if="item.base === 'arrow'" class="w-4 h-4" />
+									<Square v-else-if="item.base === 'rectangle' || item.base === 'rounded-rectangle'" class="w-4 h-4" />
+									<Circle v-else-if="item.base === 'ellipse'" class="w-4 h-4" />
+									<Type v-else-if="item.base === 'text'" class="w-4 h-4" />
+									<StickyNote v-else-if="item.base === 'sticky'" class="w-4 h-4" />
 									<Eraser v-else class="w-4 h-4" />
 									<span>{{ item.label }}</span>
 								</button>
 
 								<!-- Unified Tier-2 Entry for Sticker Drawer -->
 								<button
+									v-if="stickerTools.length"
 									type="button"
 									@click.stop="stickerTrayOpen = !stickerTrayOpen"
 									class="flex flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition-all cursor-pointer"
@@ -412,18 +426,19 @@
 
 							<!-- Tier-3 Sticker Row: expands directly below at identical row height so cursor lands right on the 1st sticker -->
 							<div
-								v-if="stickerTrayOpen || props.currentTool === 'sticker'"
+								v-if="stickerTools.length && (stickerTrayOpen || props.currentTool === 'sticker')"
 								class="grid grid-cols-4 gap-1 mt-1"
 							>
 								<button
-									v-for="asset in stickerAssets"
-									:key="asset.key"
+									v-for="asset in stickerTools"
+									:data-apg-tool="asset.pluginId + ':' + asset.id"
+									:key="asset.pluginId + asset.id"
 									type="button"
-									@click="props.setSticker(asset.value)"
+									@click="props.activateApgTool?.(asset.contribution)"
 									class="flex flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] font-semibold transition-all cursor-pointer active:scale-95"
-									:class="props.currentTool === 'sticker' && props.currentSticker === asset.value ? 'af-room-tool-active' : 'bg-slate-50/90 text-slate-600 hover:bg-indigo-50/80 hover:text-indigo-600'"
+									:class="props.currentTool === 'sticker' && props.currentSticker === asset.stickerValue ? 'af-room-tool-active' : 'bg-slate-50/90 text-slate-600 hover:bg-indigo-50/80 hover:text-indigo-600'"
 								>
-									<span class="text-base leading-4">{{ asset.value }}</span>
+									<span class="text-base leading-4">{{ asset.stickerValue }}</span>
 									<span>{{ asset.label }}</span>
 								</button>
 							</div>
@@ -473,29 +488,47 @@
 					>
 						<div
 							v-if="props.activeMenu === 'color'"
-							class="af-room-popover af-room-ribbon-bar absolute bottom-full left-1/2 -translate-x-1/2 mb-4 p-2.5 hmd:p-3 pt-3 rounded-2xl w-48 hmd:w-64 origin-bottom grid grid-cols-6 gap-1.5 hmd:gap-2"
+							class="af-room-popover af-room-ribbon-bar absolute bottom-full left-1/2 -translate-x-1/2 mb-4 max-h-80 w-60 hmd:w-72 origin-bottom overflow-y-auto rounded-2xl p-2.5 hmd:p-3 pt-3"
 						>
-							<button
-								v-for="c in COLORS"
-								:key="c"
-								@click="props.setColor(c)"
-								class="w-6 h-6 cursor-pointer hmd:w-8 hmd:h-8 rounded-full border border-slate-200/80 shadow-xs hover:scale-115 active:scale-95 transition-transform relative"
-								:style="{ backgroundColor: c }"
-							>
 								<div
-									v-if="props.currentColor === c"
-									class="absolute inset-0 flex items-center justify-center"
+									v-for="palette in props.apgPalettes || []"
+									:data-apg-palette="palette.pluginId + ':' + palette.id"
+									:key="palette.pluginId + ':' + palette.id"
+									class="mt-2 border-t border-slate-100 pt-2"
 								>
-									<div
-										class="w-2 h-2 hmd:w-2.5 hmd:h-2.5 bg-white rounded-full shadow-sm"
-										:class="{ 'bg-black': c === '#ffffff' }"
-									></div>
+									<div class="mb-1.5 flex items-center justify-between gap-2">
+										<div class="min-w-0">
+											<div class="truncate text-[10px] font-semibold text-slate-500">{{ palette.label }}</div>
+											<div class="truncate text-[9px] text-slate-400">{{ palette.pluginName }}</div>
+										</div>
+										<button
+											v-if="palette.toggleable"
+											@click.stop="props.toggleApgPalette?.(palette.pluginId, !palette.enabled)"
+											class="shrink-0 rounded-md px-1.5 py-1 text-[9px] font-medium transition-colors"
+											:class="palette.enabled ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-400'"
+										>{{ palette.enabled ? '已启用' : '已停用' }}</button>
+									</div>
+									<div v-if="palette.enabled" class="grid grid-cols-6 gap-1.5 hmd:gap-2">
+										<button
+											v-for="c in palette.colors"
+											:key="c"
+											@click="props.setColor(c)"
+											:aria-label="'调色板颜色 ' + c"
+											class="relative h-7 w-7 cursor-pointer rounded-full border border-slate-100 shadow-sm transition-transform hover:scale-110 hmd:h-8 hmd:w-8"
+											:style="{ backgroundColor: c }"
+										>
+											<div v-if="props.currentColor === c" class="absolute inset-0 flex items-center justify-center">
+												<div class="h-2 w-2 rounded-full bg-white shadow-sm hmd:h-2.5 hmd:w-2.5" :class="{ 'bg-black': c === '#ffffff' }"></div>
+											</div>
+										</button>
+									</div>
 								</div>
-							</button>
 						</div>
 					</transition>
 					<button
 						@click="props.toggleMenu('color')"
+						title="颜色"
+						aria-label="颜色"
 						class="p-2 hmd:p-3 cursor-pointer rounded-xl active:scale-95 transition-all relative z-10 hover:bg-slate-100/80 group"
 					>
 						<div

@@ -5,6 +5,7 @@ import type { Command } from "@collaborative-whiteboard/shared";
 import { useRoomSessionEmitHook } from "../service/roomSessionContext";
 
 interface LocalCommandServiceLike {
+	pushBatch?: (commands: Partial<Command>[]) => { ok: boolean; error?: string; command?: Command };
 	pushCommand: (cmdPartial: Partial<Command>) => { ok: boolean; error?: string; command?: Command };
 	undo: () => { ok: boolean; error?: string; command?: Command };
 	redo: () => { ok: boolean; error?: string; command?: Command };
@@ -77,6 +78,13 @@ export const createRoomCommandController = (options: RoomCommandControllerOption
 
 	return {
 		pushCommand,
+		pushBatch: (commands: Partial<Command>[]) => {
+			for (const command of commands) emitHook("command:before-apply", { command: command as Command, source: "local" });
+			const result = options.localCommandService.pushBatch?.(commands) ?? { ok: false, error: "批次提交不可用。" };
+			if (result.ok) for (const command of commands) emitHook("command:applied", { command: command as Command, source: "local" });
+			else if (result.error) toast.error(result.error);
+			return result;
+		},
 		undo,
 		redo,
 		clearCanvas,

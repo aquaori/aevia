@@ -6,6 +6,7 @@ import { CORRECTNESS_FULL_EXTERNAL_CASE_IDS, EXTERNAL_CASES } from "../catalog/e
 import type { LabResolveResult } from "./resolve-only";
 
 export type LabEvidenceStep = {
+	dependsOn?: string[];
 	id: string;
 	title: string;
 	description: string;
@@ -616,5 +617,5 @@ export const withCanvasOracle = (plan: LabEvidencePlan, ctx: LabPlanContext): La
 		command: `${q(ctx, process.execPath)} ${q(ctx, path.join(ctx.canonicalRootDir, "node_modules/tsx/dist/cli.mjs"))} tests/lab/check-blank-oracle.ts --output=${q(ctx, path.join(ctx.runDir, "frontend/blank-oracle.json"))}`,
 		cwd: ctx.canonicalRootDir, timeoutMs: 60000,
 	});
-	return { steps, artifacts: [...plan.artifacts, { id: "canvas-oracle", stepId: "canvas-oracle", kind: "oracle-check", path: "frontend/blank-oracle.json", expectedCases: ["blank", "faint-residual", "staged-render"] }] };
+	return { steps, artifacts: [...plan.artifacts, { id: "canvas-oracle", stepId: "canvas-oracle", kind: "oracle-check", path: "frontend/blank-oracle.json", expectedCases: ["blank", "faint-residual", "staged-render", "canvas-ui-isolation", "canvas-difference"] }] };
 };

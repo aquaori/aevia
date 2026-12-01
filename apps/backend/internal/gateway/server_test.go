@@ -9,12 +9,14 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"collaborative-whiteboard/apps/backend/internal/apg"
 	"collaborative-whiteboard/apps/backend/internal/config"
 	"collaborative-whiteboard/apps/backend/internal/protocol"
 	"collaborative-whiteboard/apps/backend/internal/room"
@@ -45,8 +47,24 @@ func newTestServerAtPath(t *testing.T, dbPath string) (*httptest.Server, func())
 }
 
 func newTestGatewayAtPath(t *testing.T, dbPath string) (http.Handler, func()) {
+	return newTestGatewayAtPathWithAPG(t, dbPath, filepath.Join(t.TempDir(), "apg"))
+}
+
+func newTestServerAtPathWithAPG(t *testing.T, dbPath, apgDir string) (*httptest.Server, func()) {
 	t.Helper()
+	handler, closeGateway := newTestGatewayAtPathWithAPG(t, dbPath, apgDir)
+	server := httptest.NewServer(handler)
+	closeServer := func() { server.Close(); closeGateway() }
+	t.Cleanup(closeServer)
+	return server, closeServer
+}
+
+func newTestGatewayAtPathWithAPG(t *testing.T, dbPath, apgDir string) (http.Handler, func()) {
+	t.Helper()
+	seedNativeGatewayPlugins(t, apgDir)
 	cfg := config.Config{
+		APGDir:                 apgDir,
+		APGTrustPolicy:         "allow-unsigned",
 		DBPath:                 dbPath,
 		JWTSecret:              "test-secret",
 		SessionTTL:             30 * time.Minute,
@@ -109,6 +127,25 @@ func newTestGatewayAtPath(t *testing.T, dbPath string) (http.Handler, func()) {
 	}
 	t.Cleanup(closeGateway)
 	return handler, closeGateway
+}
+
+func seedNativeGatewayPlugins(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"native-brushes", "native-shapes", "native-text", "native-stickers", "native-eraser", "native-palette"} {
+		dest := filepath.Join(dir, "aevia."+name+".apg")
+		if _, err := os.Stat(dest); err == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "disabled", "aevia."+name+".apg")); err == nil {
+			continue
+		}
+		if err := apg.PackPackage(filepath.Join("..", "..", "..", "..", "plugins", "official", name, "manifest.json"), dest); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 type apiResponse struct {

@@ -145,8 +145,13 @@ describe("worker acknowledgement isolation", () => {
 		try {
 			bridge.init();
 			bridge.bindMainCanvas({ transferControlToOffscreen: () => ({}) } as HTMLCanvasElement, { width: 100, height: 100, dpr: 1 });
-			bridge.syncCommandState(command([]));
-			bridge.syncCommandState(command([]));
+			const beforeBatch = worker!.sent.length;
+			bridge.batchSceneUpdates(() => {
+				bridge.syncCommandState({ ...command([]), type: "scene-op" });
+				bridge.syncCommandState({ ...command([]), type: "scene-op" });
+				expect(worker!.sent.length).toBe(beforeBatch);
+			});
+			expect(worker!.sent.slice(beforeBatch).map(message => message.type)).toEqual(["scene-batch-transfer"]);
 			const point = { x: 0.1, y: 0.2, p: 0.5, lamport: 1 };
 			bridge.renderIncrementalCommand(command([point]), [point], 0);
 			const pending = bridge.requestRenderWatermarks();

@@ -57,6 +57,13 @@ export class SceneEngine extends SceneCore {
 
 	constructor() { super(canvasTextMeasurer()); }
 
+	invalidateImage(asset: import("@collaborative-whiteboard/shared").ApgImageAsset) {
+		const ids = new Set<string>();
+		for (const atom of this.atoms) if (atom.primitive === "image" && atom.asset.packageDigest === asset.packageDigest && atom.asset.path === asset.path) ids.add(atom.elementId);
+		if (ids.size > 0) this.onPrefixMayInvalidate(undefined, true);
+		return [...ids].map(id => this.getElementBounds(id)).filter((bounds): bounds is AabbBox => bounds !== null);
+	}
+
 	protected override onPrefixMayInvalidate(order?: RenderOrderKey, fullReset = false, fromAppend = false) {
 		if (fullReset || !order) {
 			this.prefixCacheValid = false;

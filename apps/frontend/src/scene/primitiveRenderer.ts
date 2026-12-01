@@ -3,6 +3,7 @@ import type { AffineMatrix, QuantizedInterval, StrokePattern } from "@collaborat
 import { ERASE_PARAMETER_MAX, mergeQuantizedIntervals } from "./eraseGeometry";
 import { matrixScale, transformPoint } from "./matrix";
 import type { QuadraticAtom, RenderAtom } from "./sceneTypes";
+import { sceneImage } from "./imageResources";
 
 type DrawingContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -483,6 +484,17 @@ export const drawPrimitive = (
 			ctx.font = `${atom.style.fontWeight ?? 400} ${(atom.style.fontSize ?? 20) * matrixScale(matrix)}px ${atom.style.fontFamily ?? "Aevia Sans, Inter, sans-serif"}`;
 			ctx.textAlign = atom.style.textAlign ?? "left";
 			ctx.fillText(atom.grapheme, point.x * logicalWidth, point.y * logicalHeight, atom.maxWidth * logicalWidth);
+		}
+	} else if (atom.primitive === "image") {
+		const image = sceneImage(atom.asset);
+		ctx.transform(matrix[0], matrix[1] * logicalHeight / logicalWidth, matrix[2] * logicalWidth / logicalHeight, matrix[3], matrix[4] * logicalWidth, matrix[5] * logicalHeight);
+		const x = atom.box.minX * logicalWidth, y = atom.box.minY * logicalHeight;
+		const width = atom.box.width * logicalWidth, height = atom.box.height * logicalHeight;
+		if (image) ctx.drawImage(image, x, y, width, height);
+		else {
+			ctx.fillStyle = "#e2e8f0"; ctx.fillRect(x, y, width, height);
+			ctx.strokeStyle = "#64748b"; ctx.lineWidth = 1;
+			ctx.strokeRect(x, y, width, height);
 		}
 	} else if (atom.primitive === "bitmap") {
 		const center = transformPoint(matrix, atom.box.minX + atom.box.width / 2, atom.box.minY + atom.box.height / 2);

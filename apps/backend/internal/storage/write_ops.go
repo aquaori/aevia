@@ -10,6 +10,21 @@ import (
 func applyWrite(ctx context.Context, tx *sql.Tx, req writeRequest) error {
 	now := domain.NowMillis()
 	switch req.kind {
+	case "scene-batch":
+		if _, err := tx.ExecContext(ctx, `INSERT INTO scene_batches(room_id,batch_id,user_id,digest,room_seq) VALUES(?,?,?,?,?)`, req.roomID, req.batchID, req.userID, req.digest, req.roomSeq); err != nil {
+			return err
+		}
+		for _, command := range req.commands {
+			if err := saveCommand(ctx, tx, writeRequest{roomID: req.roomID, cmd: command, roomSeq: req.roomSeq}, now); err != nil {
+				return err
+			}
+		}
+		for _, capability := range req.capabilities {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO room_capabilities(room_id,capability) VALUES(?,?)`, req.roomID, capability); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "save":
 		return saveCommand(ctx, tx, req, now)
 	case "delete":

@@ -106,6 +106,7 @@ export const randomRoomId = () => String(Math.floor(100000 + Math.random() * 900
 
 export class ProtocolClient {
 	private ws: WebSocket | null = null;
+    readonly metrics = { bytesSent: 0, bytesReceived: 0, receivedMessages: 0, parseMs: 0 };
 	private lamport = 1;
 	private messageWaiters = new Set<(message: ProtocolMessage) => void>();
 
@@ -119,7 +120,7 @@ export class ProtocolClient {
 		const ticket = response.data?.ticket;
 		if (!ticket) throw new Error("ws-ticket missing");
 		return new Promise<void>((resolve, reject) => {
-			const ws = new WebSocket(this.config.wsUrl, [ticket]);
+			const ws = new WebSocket(`${this.config.wsUrl}${this.config.wsUrl.includes("?") ? "&" : "?"}capabilities=scene-batch-v1,scene-image-v1,scene-component-v1`, [ticket]);
 			this.ws = ws;
 			const timer = setTimeout(() => {
 				reject(new Error("websocket init timeout"));
@@ -127,7 +128,11 @@ export class ProtocolClient {
 
 			ws.on("message", (data) => {
 				try {
-					const msg = JSON.parse(data.toString()) as ProtocolMessage;
+					const began=performance.now();
+                    this.metrics.bytesReceived += (Array.isArray(data) ? data.reduce((sum, part) => sum + part.byteLength, 0) : data.byteLength);
+                    this.metrics.receivedMessages++;
+                    const msg = JSON.parse(data.toString()) as ProtocolMessage;
+                    this.metrics.parseMs += performance.now()-began;
 					for (const waiter of [...this.messageWaiters]) waiter(msg);
 					if (msg?.type === "init-meta") {
 						const trustedUserId = msg?.data?.userId;
@@ -202,7 +207,9 @@ export class ProtocolClient {
 			throw new Error("protocol websocket is not connected");
 		}
 		return new Promise<void>((resolve, reject) => {
-			this.ws!.send(JSON.stringify(payload), (error) => {
+			const encoded=JSON.stringify(payload);
+            this.metrics.bytesSent += Buffer.byteLength(encoded);
+            this.ws!.send(encoded, (error) => {
 				if (error) {
 					reject(error);
 					return;
@@ -312,6 +319,7 @@ export class ProtocolClient {
 		pageId?: number;
 		commandId?: string;
 		waitForCommit?: boolean;
+		onSent?: () => void;
 	}) {
 		if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
 			throw new Error("protocol websocket is not connected");
@@ -340,9 +348,16 @@ export class ProtocolClient {
 		const sendOperation = async (id: string, operation: Record<string, unknown>) => {
 			const data = { id, cmd: operation, lamport: operation.lamport };
 			if (options.waitForCommit) {
-				await this.sendRawAndWaitFor("push-cmd", data, "ack.accepted", (message) => message.data?.cmdId === id);
+				const accepted = this.waitForMessage((message) =>
+					(message.type === "ack.accepted" && message.data?.cmdId === id) ||
+					(message.type === "op-rejected" && message.data?.cmdId === id), "stroke commit");
+				await this.sendJsonAwait({ type: "push-cmd", data });
+				options.onSent?.();
+				const result = await accepted;
+				if (result.type === "op-rejected") throw new Error(`stroke rejected: ${JSON.stringify(result.data)}`);
 			} else {
 				await this.sendJsonAwait({ type: "push-cmd", data });
+				options.onSent?.();
 			}
 		};
 		await sendOperation(commandId, command);

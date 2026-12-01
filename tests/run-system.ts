@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import path from "node:path";
+import { blockedPrerequisites } from "./lab/step-dependencies";
 import { buildAggregate, writeAggregateReport } from "./report/aggregate";
 import { VALIDITY_CODES } from "./report/contract";
 import type { LabMode, RunManifest, RunStep, ValidityReason } from "./report/contract";
@@ -29,6 +30,7 @@ import {
 } from "./lab/evidence-plan";
 import { isLiveConsoleEnabled, startLiveConsole, type LiveConsole } from "./lab/live-console";
 import { describeSourceDrift, describeSourceDriftLines } from "./lab/source-drift";
+import { provisionApgFixture } from "./lab/apg-fixture";
 
 type Step = {
 	title: string;
@@ -75,6 +77,7 @@ const managedModeOf = (profile: ManagedProfile): LabMode => {
 };
 
 type EvidenceStep = {
+	dependsOn?: string[];
 	id: string;
 	title: string;
 	description: string;
@@ -270,6 +273,7 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 	const pprofPort = diagnostics?.pprof ? await findAvailablePort() : undefined;
 	const pprofUrl = pprofPort ? `http://127.0.0.1:${pprofPort}/debug/pprof` : undefined;
 	const databasePath = path.join(testTempDir, `aevia-system-${process.pid}-${randomUUID()}.sqlite`);
+	const apgDir = databasePath + ".apg-dir";
 	activeServicesDbPath = databasePath;
 	const backendExecutable = path.join(
 		testTempDir,
@@ -297,6 +301,14 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 			`Unable to build the isolated test backend: ${backendBuild.error?.message || backendBuild.stderr || `exit ${backendBuild.status}`}`
 		);
 	}
+	const apgFixture = process.env.AEVIA_TEST_APG === "off" ? undefined : provisionApgFixture(canonicalRootDir, apgDir, goEnv);
+	if (apgFixture) {
+		process.env.AEVIA_TEST_APG_BINARY = apgFixture.binary;
+		process.env.AEVIA_TEST_APG_DIR = apgDir;
+	} else {
+		delete process.env.AEVIA_TEST_APG_BINARY;
+		delete process.env.AEVIA_TEST_APG_DIR;
+	}
 
 	const vite = path.join(canonicalRootDir, "node_modules", "vite", "bin", "vite.js");
 	const frontendEnv = { ...process.env, BROWSERSLIST_IGNORE_OLD_DATA: "1", VITE_API_URL: apiUrl, VITE_WS_URL: wsUrl };
@@ -318,6 +330,9 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 			HOST: "127.0.0.1",
 			PORT: String(backendPort),
 			DB_PATH: databasePath,
+			APG_DIR: apgDir,
+			APG_TRUST_STORE: path.join(apgDir, "trust.json"),
+			APG_TRUST_POLICY: "require-signed",
 			...(diagnostics ? { PPROF_ADDR: pprofPort ? `127.0.0.1:${pprofPort}` : "" } : {}),
 			...(diagnostics?.controlDir ? { AEVIA_PROFILE_CONTROL: diagnostics.controlDir } : {}),
 			LOG_FORMAT: "console",
@@ -347,6 +362,7 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 		if (stopped) return;
 		stopped = true;
 		await Promise.all(managedServices.map(stopManagedService));
+		rmSync(apgDir, { recursive: true, force: true });
 		for (const suffix of ["", "-wal", "-shm"]) {
 			try {
 				rmSync(`${databasePath}${suffix}`, { force: true });
@@ -1419,6 +1435,15 @@ const runEvidenceProfile = async (profile: ManagedProfile, options: ManagedRunOp
 	try {
 		for (const step of steps) {
 			const record = manifest.steps.find((candidate) => candidate.id === step.id)!;
+			if (interruptedSignal) break;
+			const blockers = blockedPrerequisites(step, manifest.steps);
+			if (blockers.length > 0) {
+				record.status = "skipped";
+				record.error = `Prerequisites did not pass: ${blockers.join(", ")}`;
+				failed = true;
+				persistManifest(manifestPath, manifest);
+				continue;
+			}
 			await runEvidenceStep(step, record, manifest, manifestPath, runDir);
 			if (record.status !== "passed") {
 				failed = true;
@@ -1427,9 +1452,16 @@ const runEvidenceProfile = async (profile: ManagedProfile, options: ManagedRunOp
 					manifest.validity = { status: "invalid", aborted: false, reasons: [{ scope: "run", id: runId, code: "SOURCE_CHANGED", detail: record.error }] };
 					manifest.recorded = false;
 				}
-				break;
+				if (step.requiresServices) {
+                    try { await stopExternalServices(); }
+                    catch (error) {
+                        record.error = `${record.error ?? "Step failed"}; service cleanup: ${error instanceof Error ? error.message : String(error)}`;
+                        manifest.validity = { status: "invalid", aborted: false, reasons: [...manifest.validity.reasons, {scope:"run",id:runId,code:"GATE_ABORTED",detail:record.error}] };
+                        manifest.recorded = false;
+                    }
+                }
 			}
-			if (step.id === "go-package-list") {
+			if (step.id === "go-package-list" && record.status === "passed") {
 				const packages = readFileSync(path.join(runDir, "backend", "packages.txt"), "utf8")
 					.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 				for (const artifact of artifacts.filter((item) => item.kind === "go-test" || item.kind === "go-coverage")) {

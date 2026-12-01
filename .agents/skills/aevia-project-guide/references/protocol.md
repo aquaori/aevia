@@ -105,3 +105,7 @@ For binary/render/page stream changes, add an external smoke if services and bro
 ```powershell
 cmd /c npm run test:e2e:smoke
 ```
+
+## Scene and history extensions
+
+`page-history-flow-v1` adds `page-history-ack`/`page-history-cancel` and sequential `chunkIndex` credit. `scene-batch-v1` carries 1–8 operations in one persisted/replayed event; an ACK identifies the batch, not each member. Image/component scenes require `scene-image-v1`/`scene-component-v1`; persisted room requirements reject incompatible peers. New writes validate trusted archived image bytes and bounded native component fallbacks. Render IR binary codec version is 2.

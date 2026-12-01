@@ -47,7 +47,9 @@ export const parseConfig = (argv: string[]): ExternalConfig => {
 	const reportFormat = (args.get("reporter") || args.get("report-format") || "both") as ReportFormat;
 	const scales = parseList(args.get("scales")).map(Number).filter(Number.isFinite);
 	const boundaryScales = parseList(args.get("boundary-scales")).map(Number).filter(Number.isFinite);
-	const concurrencyLevels = parseList(args.get("concurrency-levels")).map(Number).filter(Number.isFinite);
+	const concurrencyWorkload = args.get("concurrency-workload") || process.env.AEVIA_CONCURRENCY_WORKLOAD || "fixed-per-client";
+    if (!["fixed-per-client","fixed-total"].includes(concurrencyWorkload)) throw new Error("Invalid concurrency workload");
+    const concurrencyLevels = parseList(args.get("concurrency-levels") || process.env.AEVIA_CONCURRENCY_LEVELS).map(Number).filter(Number.isFinite);
 	const latencies = parseList(args.get("latencies")).map(Number).filter(Number.isFinite);
 	const isPerformance = suite === "performance-external";
 	const environment = (args.get("environment") || "gpu_cpuHigh") as EnvironmentId;
@@ -79,9 +81,10 @@ export const parseConfig = (argv: string[]): ExternalConfig => {
 		scales: scales.length > 0 ? scales : [10000, 50000, 100000],
 		boundaryScales: boundaryScales.length > 0 ? boundaryScales : [100000, 250000, 500000, 1000000, 2000000, 5000000],
 		concurrencyLevels: concurrencyLevels.length > 0 ? concurrencyLevels : [10, 25, 50, 100],
+        concurrencyWorkload: concurrencyWorkload as "fixed-per-client" | "fixed-total",
 		latencies: latencies.length > 0 ? latencies : [200, 1000, 3000],
-		runs: Math.max(1, Number(args.get("runs") || (isPerformance ? "3" : "1"))),
-		warmup: Math.max(0, Number(args.get("warmup") || (isPerformance ? "1" : "0"))),
+		runs: Math.max(1, Number(args.get("runs") || process.env.AEVIA_EXTERNAL_RUNS || (isPerformance ? "3" : "1"))),
+		warmup: Math.max(0, Number(args.get("warmup") || process.env.AEVIA_EXTERNAL_WARMUP || (isPerformance ? "1" : "0"))),
 		matrix: args.get("matrix") ? args.get("matrix") !== "false" : isPerformance,
 		environment,
 		cpuThrottle: Math.max(1, Number(args.get("cpu-throttle") || String(cpuThrottle))),

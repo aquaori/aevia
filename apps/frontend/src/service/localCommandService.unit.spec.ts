@@ -57,6 +57,15 @@ const createService = (command: Command | Command[]) => {
 };
 
 describe("local command history rendering", () => {
+ it("sends one batch before publishing optimistic members and publishes none on send failure", () => {
+  const state=createService([]);
+  const members=["one","two"].map(id=>({id,type:"scene-op",sceneOperation:{schemaVersion:2,opId:id,elementId:id,actorId:"user-1",roomId:"room-1",pageId:0,lamport:1,historyGroupId:"group",kind:"element.create",payload:{descriptor:{elementKind:"shape",toolId:"shape",recipeId:"shape",shape:"rectangle"}}}} as Partial<Command>));
+  state.send.mockReturnValueOnce(false); expect(state.service.pushBatch(members).ok).toBe(false);
+  expect(state.commands.value).toHaveLength(0);expect(state.syncCommandState).not.toHaveBeenCalled();
+  expect(state.service.pushBatch(members).ok).toBe(true);expect(state.commands.value.map(command=>command.id)).toEqual(["one","two"]);
+  expect(state.send.mock.calls[1]).toEqual(["scene-batch",expect.objectContaining({batchId:expect.any(String),commands:expect.arrayContaining([expect.objectContaining({id:"one"}),expect.objectContaining({id:"two"})])})]);
+ });
+
 	beforeEach(() => setActivePinia(createPinia()));
 	afterEach(() => {
 		canvasRef.value = null;

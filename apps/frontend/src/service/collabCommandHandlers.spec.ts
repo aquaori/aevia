@@ -14,6 +14,7 @@ vi.mock("vue-sonner", () => ({ toast: toastMock }));
 
 import { createCollabCommandHandlers } from "./collabCommandHandlers";
 import { useLamportStore } from "../store/lamportStore";
+import { useCommandStore } from "../store/commandStore";
 
 const message = (type: string, data: Record<string, unknown> = {}, pushType?: string) =>
 	({ type, data, pushType } as unknown as CollabIncomingMessage);
@@ -188,6 +189,64 @@ describe("collab command handlers", () => {
 		const fixture = createFixture();
 		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: createIncomingCommand({ lamport: 42 }) }, "normal"));
 		expect(useLamportStore().getNextLamport()).toBe(43);
+	});
+
+	it("notifies remote V2 clears using the member name, without duplicating local or repeated clears", () => {
+		const fixture = createFixture();
+		fixture.options.memberList.value = [["u2", "Bob"]];
+		fixture.options.insertCommand.mockImplementation(command => { fixture.options.commandMap.set(command.id, command); });
+		const clear = createIncomingCommand({ id: "v2-clear", type: "scene-op", pageId: 1, sceneOperation: {
+			schemaVersion: 2, opId: "v2-clear", elementId: "page:1", actorId: "u2", roomId: "r1", pageId: 1, lamport: 2,
+			historyGroupId: "v2-clear", kind: "page.clear", payload: { before: { lamport: 2, opId: "v2-clear", sourceIndex: 0, subIndex: 0 } },
+		} });
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: clear }, "normal"));
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: clear }, "normal"));
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: { ...clear, id: "local-clear", userId: "u1" } }, "normal"));
+		expect(toastMock.info).toHaveBeenCalledExactlyOnceWith("Bob 在页面 2 执行了清屏操作");
+		expect(fixture.options.syncCommandState).toHaveBeenCalledWith(expect.objectContaining({ id: "v2-clear" }));
+	});
+
+	it("does not announce delta-replayed clears and resumes notices for live clears", () => {
+		const fixture = createFixture();
+		const clear = (id: string) => createIncomingCommand({ id, type: "scene-op", sceneOperation: {
+			schemaVersion: 2, opId: id, elementId: "page:0", actorId: "u2", roomId: "r1", pageId: 0, lamport: 2,
+			historyGroupId: id, kind: "page.clear", payload: { before: { lamport: 2, opId: id, sourceIndex: 0, subIndex: 0 } },
+		} });
+		fixture.handlers.handleDeltaReplayMeta(message("delta-replay-meta"));
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: clear("replayed") }, "normal"));
+		expect(toastMock.info).not.toHaveBeenCalled();
+		fixture.handlers.handleDeltaReplayComplete(message("delta-replay-complete"));
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: clear("live") }, "normal"));
+		expect(toastMock.info).toHaveBeenCalledExactlyOnceWith("有用户 在页面 1 执行了清屏操作");
+	});
+
+	it("deduplicates clear notices independently of the loaded command window", () => {
+		const fixture = createFixture();
+		const store = useCommandStore();
+		store.replaceLoadedPageWindow([0], []);
+		fixture.options.commandMap = store.commandMap;
+		fixture.options.insertCommand.mockImplementation(command => store.insertCommand(command));
+		const clear = createIncomingCommand({ id: "off-page-clear", pageId: 2, type: "scene-op", sceneOperation: {
+			schemaVersion: 2, opId: "off-page-clear", elementId: "page:2", actorId: "u2", roomId: "r1", pageId: 2, lamport: 2,
+			historyGroupId: "off-page-clear", kind: "page.clear", payload: { before: { lamport: 2, opId: "off-page-clear", sourceIndex: 0, subIndex: 0 } },
+		} });
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: clear }, "normal"));
+		fixture.handlers.handlePushCommand(message("push-cmd", { cmd: clear }, "normal"));
+		expect(store.commandMap.has(clear.id)).toBe(false);
+		expect(toastMock.info).toHaveBeenCalledExactlyOnceWith("有用户 在页面 3 执行了清屏操作");
+	});
+
+	it("updates replayed page counts without a notice or navigation, then resumes live notices", () => {
+		const fixture = createFixture();
+		fixture.handlers.handleDeltaReplayMeta(message("delta-replay-meta"));
+		fixture.handlers.handlePageAdd(message("cmd-page-add", { totalPages: 3, userId: "u1", username: "Alice" }));
+		expect(fixture.options.totalPages.value).toBe(3);
+		expect(toastMock.info).not.toHaveBeenCalled();
+		expect(fixture.options.goToPage).not.toHaveBeenCalled();
+		fixture.handlers.handleDeltaReplayComplete(message("delta-replay-complete"));
+		fixture.handlers.handlePageAdd(message("cmd-page-add", { totalPages: 4, userId: "u1", username: "Alice" }));
+		expect(toastMock.info).toHaveBeenCalledOnce();
+		expect(fixture.options.goToPage).toHaveBeenCalledExactlyOnceWith(3);
 	});
 
 	it("notifies the editor when a remote history toggle changes text", () => {
