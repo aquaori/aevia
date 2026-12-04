@@ -284,12 +284,6 @@
       ]
     },
     {
-      "id": "frontend:apps/frontend/src/components/RoomWelcomeTheater.vue",
-      "kind": "frontend",
-      "path": "apps/frontend/src/components/RoomWelcomeTheater.vue",
-      "state": "uncovered"
-    },
-    {
       "id": "frontend:apps/frontend/src/config/endpoints.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/config/endpoints.ts",
@@ -1512,12 +1506,6 @@
           "level": "module"
         }
       ]
-    },
-    {
-      "id": "frontend:apps/frontend/src/utils/welcomeTheaterScene.ts",
-      "kind": "frontend",
-      "path": "apps/frontend/src/utils/welcomeTheaterScene.ts",
-      "state": "uncovered"
     },
     {
       "id": "frontend:apps/frontend/src/views/HomeView.vue",
