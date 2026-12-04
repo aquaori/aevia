@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { SuiteContext, CaseResult } from "./types";
 import { createRoomWithUsers, joinRoom } from "./protocol-driver";
 import { drawLine, openRoomPage, pressRedo, pressUndo } from "./ui-driver";
@@ -31,14 +32,30 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
       await client.page.locator('[data-apg-command="' + id + '"]').click({timeout:20000});
       await client.page.getByTestId("apg-panel").getByRole("status").filter({hasText:text}).waitFor({timeout:15000});
     };
+    const waitForMatchingScene = async (left: typeof a, right: typeof a, stage: string) => {
+      const deadline = Date.now() + 5000;
+      let diff = await compareCanvasPages(left.page, right.page, { threshold: 0.012 });
+      while (diff.diffRatio > diff.passThreshold && Date.now() < deadline) {
+        await delay(100);
+        diff = await compareCanvasPages(left.page, right.page, { threshold: 0.012 });
+      }
+      if (diff.diffRatio > diff.passThreshold) {
+        const dir = path.join(context.config.reportDir, "artifacts", `apg-${stage}`);
+        await Promise.all([
+          saveCanvasPng(left.page, path.join(dir, "left.png")),
+          saveCanvasPng(right.page, path.join(dir, "right.png")),
+        ]);
+        throw new Error(`APG ${stage} divergence: ${diff.diffRatio} > ${diff.passThreshold}`);
+      }
+      return diff;
+    };
     await run(a,"aevia.shared-counter:increment","Counter: 1");
     await run(b,"aevia.shared-counter:read","Counter: 1");
     await run(a,"aevia.shape-template:insert","Card inserted");
     await waitForNonBlankCanvas(b.page, { timeoutMs: 20000 });
     const pixels = await captureCanvasSample(b.page);
     if (pixels.nonBlankRatio <= 0) throw new Error("Native template has no remote pixels");
-    const diff = await compareCanvasPages(a.page,b.page,{threshold:0.012});
-    if (diff.diffRatio > diff.passThreshold) throw new Error("APG native scene divergence");
+    const diff = await waitForMatchingScene(a, b, "native-scene");
     // The native bundle shares one host history group, so a single undo must remove the
     // whole template on every client, and redo must bring it back. History rides the normal
     // scene path: no plugin runs for either direction.
@@ -98,8 +115,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const beforeStroke = await captureCanvasSample(b.page, inkRoi);
     await drawLine(a.page, viewport.width*0.26, viewport.height*0.66, viewport.width*0.62, viewport.height*0.74, 24);
     await waitForCanvasChange(b.page, beforeStroke, {roi: inkRoi, timeoutMs: 15000});
-    const inkDiff = await compareCanvasPages(a.page,b.page,{threshold:0.012});
-    if (inkDiff.diffRatio > inkDiff.passThreshold) throw new Error("APG preset stroke diverged between clients");
+    const inkDiff = await waitForMatchingScene(a, b, "preset-stroke");
     // Native text and a sticky note are also plugin output: the peer must render them, and
     // the inspector must count each element once (two card shapes + note background + caption).
     await pluginPanel.click();
