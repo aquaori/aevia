@@ -313,12 +313,15 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 	const vite = path.join(canonicalRootDir, "node_modules", "vite", "bin", "vite.js");
 	const frontendEnv = { ...process.env, BROWSERSLIST_IGNORE_OLD_DATA: "1", VITE_API_URL: apiUrl, VITE_WS_URL: wsUrl };
 	const viteConfig = diagnostics?.viteConfig ? ["--config", diagnostics.viteConfig] : [];
-	if (diagnostics) {
-		const built = spawnSync(process.execPath, [vite, "build", ...viteConfig, "--outDir", diagnostics.outDir, "--sourcemap"], {
+	const matrixOutDir = !diagnostics && process.env.AEVIA_TEST_BUNDLE === "1" ? `${databasePath}.frontend` : undefined;
+	const outDir = diagnostics?.outDir ?? matrixOutDir;
+	if (outDir) {
+		const built = spawnSync(process.execPath, [vite, "build", ...viteConfig, "--outDir", outDir, ...(diagnostics ? ["--sourcemap"] : [])], {
 			cwd: frontendDir, env: frontendEnv, encoding: "utf8", timeout: 90000, windowsHide: true,
 		});
 		if (built.error || built.status !== 0) {
 			rmSync(backendExecutable, { force: true });
+			if (matrixOutDir) rmSync(matrixOutDir, { recursive: true, force: true });
 			throw new Error(`Unable to build profiling frontend: ${built.error?.message || built.stderr}`);
 		}
 	}
@@ -347,7 +350,7 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 		process.execPath,
 		[
 			vite,
-			...(diagnostics ? ["preview", ...viteConfig, "--outDir", diagnostics.outDir] : ["--force"]),
+			...(outDir ? ["preview", ...viteConfig, "--outDir", outDir] : ["--force"]),
 			"--host",
 			"127.0.0.1",
 			"--port",
@@ -362,6 +365,7 @@ const startExternalServices = async (diagnostics?: { outDir: string; pprof: bool
 		if (stopped) return;
 		stopped = true;
 		await Promise.all(managedServices.map(stopManagedService));
+		if (matrixOutDir) rmSync(matrixOutDir, { recursive: true, force: true });
 		rmSync(apgDir, { recursive: true, force: true });
 		for (const suffix of ["", "-wal", "-shm"]) {
 			try {

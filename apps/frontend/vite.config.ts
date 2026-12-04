@@ -17,7 +17,8 @@ export default defineConfig({
 	// in the middle of its first executable command.
 	optimizeDeps: { include: ["quickjs-emscripten"] },
 	server: { headers: isolationHeaders },
-	preview: { headers: isolationHeaders },
+	// WebKit rejects Worker revalidation responses that omit the embedder policy.
+	preview: { headers: { ...isolationHeaders, "Cache-Control": "no-store" } },
 	resolve: {
 		alias: {
 			"@collaborative-whiteboard/shared": fileURLToPath(

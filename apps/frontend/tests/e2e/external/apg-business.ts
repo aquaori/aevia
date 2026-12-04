@@ -71,6 +71,8 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     // pick a contributed swatch, paint with the default pen, and require that ink colour.
     const paletteWidth = a.page.viewportSize()!.width;
     const paletteHeight = a.page.viewportSize()!.height;
+    const pluginPanel = a.page.getByTestId("apg-panel").locator("summary");
+    await pluginPanel.click();
     await a.page.getByRole("button",{name:"颜色"}).click();
     await a.page.getByRole("button",{name:"调色板颜色 #DB2777"}).click();
     await a.page.keyboard.press("Escape");
@@ -78,7 +80,10 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const paletteRoi = { x: Math.round(paletteWidth*0.66), y: Math.round(paletteHeight*0.14), width: Math.round(paletteWidth*0.28), height: Math.round(paletteHeight*0.18) };
     const beforePalette = await captureCanvasSample(a.page, paletteRoi);
     await drawLine(a.page, paletteWidth*0.7, paletteHeight*0.2, paletteWidth*0.9, paletteHeight*0.25, 24);
-    const inkColor = measureInk(beforePalette, await captureCanvasSample(a.page, paletteRoi));
+    const { sample: paintedPalette } = await waitForCanvasChange(a.page, beforePalette, {
+      roi: paletteRoi, timeoutMs: 15000, minDiffRatio: 0.0005,
+    });
+    const inkColor = measureInk(beforePalette, paintedPalette);
     if (inkColor.coverage <= 0.0005) throw new Error("Palette stroke left no ink");
     if (Math.abs(inkColor.r-0xdb) > 70 || Math.abs(inkColor.g-0x27) > 70 || Math.abs(inkColor.b-0x77) > 70) {
       throw new Error(`Palette colour not applied: ${JSON.stringify(inkColor)}`);
@@ -97,6 +102,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     if (inkDiff.diffRatio > inkDiff.passThreshold) throw new Error("APG preset stroke diverged between clients");
     // Native text and a sticky note are also plugin output: the peer must render them, and
     // the inspector must count each element once (two card shapes + note background + caption).
+    await pluginPanel.click();
     const noteRoi = { x: Math.round(viewport.width*0.66), y: Math.round(viewport.height*0.32), width: Math.round(viewport.width*0.28), height: Math.round(viewport.height*0.3) };
     const beforeNote = await captureCanvasSample(b.page, noteRoi);
     await run(a,"aevia.note-template:insert","Note inserted");

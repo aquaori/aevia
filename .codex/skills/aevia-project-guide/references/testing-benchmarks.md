@@ -21,7 +21,7 @@ Root:
 - `tests/report/feature-obligations.spec.ts`: TypeScript AST parity checks for frontend routes/tools, validates evidence references, and verifies catalog shape.
 - `tests/browser-launch.ts`: selected Playwright browser and Chromium executable resolution.
 - `.github/workflows/quick.yml`: development branch push commit-message lint and changed-file ESLint/gofmt. PR-title validation is in `pr.yml`.
-- `.github/workflows/ci.yml`: Linux/Chromium core on development branch push; OS/browser matrix is scheduled or manually dispatched. It does not run performance gates.
+- `.github/workflows/ci.yml`: Linux/Chromium core on development branch push; CI Hub dispatches the nightly OS/browser matrix. Matrix E2E serves an isolated Vite build (`AEVIA_TEST_BUNDLE=1`) with caching disabled in preview so WebKit Worker reloads retain the embedder policy. It does not run performance gates.
 - `.github/workflows/pr.yml`: validates the source push runs and runs the `pr` managed profile on the proposed merge; `.github/workflows/main.yml` builds and smoke-checks the merged main commit. See `docs/git-event-ci.md`.
 - `tests/reports/`: generated report outputs.
 

@@ -25,12 +25,17 @@ export async function runNativePluginTools(context: SuiteContext): Promise<Omit<
  try {
   b = await openRoomPage(context.browser, context.config, users[1]!);
   for (const client of [a, b]) {
-   await client.page.getByTestId("apg-panel").locator("summary").click();
+   const panel = client.page.getByTestId("apg-panel").locator("summary");
+   await panel.click();
    if (await client.page.locator('[data-apg-plugin^="aevia.native-"] button').count()) throw new Error("A guest can manage a native system plugin");
+   await panel.click();
   }
+  await a.page.getByRole("button", { name: "画笔工具", exact: true }).waitFor({ timeout: 20000 });
   await a.page.keyboard.press("p");
   await drawLine(a.page, 250, 300, 450, 420, 8);
-  await waitForNonBlankCanvas(b.page, { timeoutMs: 15000, roi:strokeRoi });
+  await waitForNonBlankCanvas(b.page, { timeoutMs: 15000, roi:strokeRoi }).catch(error => {
+   throw new Error(`Peer did not render the initial pen stroke (sent tools: ${createdTools.join(", ")})`, { cause: error });
+  });
   if (createdTools[0] !== "pen") throw new Error("System brush plugin did not enable the pen");
   await protocol.connect();
   cli("disable"); disabled = true;
@@ -43,10 +48,14 @@ export async function runNativePluginTools(context: SuiteContext): Promise<Omit<
   catch (error) { if (!String(error).includes("PLUGIN_DISABLED")) throw error; rejected = true; }
   if (!rejected) throw new Error("The server accepted a forged stroke while brushes were disabled");
   await Promise.all([a.page.waitForResponse(response => response.url().endsWith("/api/apg/catalog") && response.status() === 200), a.page.reload()]);
-  await waitForNonBlankCanvas(a.page, { timeoutMs: 20000, roi:strokeRoi });
+  await waitForNonBlankCanvas(a.page, { timeoutMs: 20000, roi:strokeRoi }).catch(error => {
+   throw new Error("Reload did not restore the existing pen stroke", { cause: error });
+  });
   if (await a.page.getByRole("button", { name: "画笔工具", exact: true }).count()) throw new Error("Reload restored the disabled default pen");
   late = await openRoomPage(context.browser, context.config, await joinRoom(context.config, roomId, "NativeReplay"));
-  await waitForNonBlankCanvas(late.page, { timeoutMs: 20000, roi:strokeRoi });
+  await waitForNonBlankCanvas(late.page, { timeoutMs: 20000, roi:strokeRoi }).catch(error => {
+   throw new Error("The late joiner did not replay the existing pen stroke", { cause: error });
+  });
   const live = await compareCanvasPages(a.page, b.page, {threshold:.012}), replay = await compareCanvasPages(a.page, late.page, {threshold:.012});
   if (live.diffRatio > live.passThreshold || replay.diffRatio > replay.passThreshold) throw new Error("Plugin revocation changed existing scene replay");
   cli("enable"); disabled = false;
