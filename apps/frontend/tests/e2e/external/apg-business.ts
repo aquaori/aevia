@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { PNG } from "pngjs";
 import type { SuiteContext, CaseResult } from "./types";
 import { createRoomWithUsers, joinRoom } from "./protocol-driver";
-import { drawLine, openRoomPage, pressRedo, pressUndo } from "./ui-driver";
-import { captureCanvasSample, waitForCanvasChange, waitForNonBlankCanvas, compareCanvasPages, measureInk, saveCanvasPng } from "./canvas-observer";
+import { drawLine, openRoomPage, pressRedo, pressUndo, readPageDiagnostics } from "./ui-driver";
+import { captureCanvasPng, captureCanvasSample, waitForCanvasChange, waitForNonBlankCanvas, compareCanvasPages, measureInk, saveCanvasPng } from "./canvas-observer";
 
 export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseResult,"id"|"durationMs">> {
   const binary = process.env.AEVIA_TEST_APG_BINARY;
@@ -146,18 +147,26 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     await waitForCanvasChange(b.page,componentV1,{roi:componentRoi,timeoutMs:15000});
     await run(a,"aevia.shape-template:image","Image inserted");
     const imageRoi={x:Math.round(viewport.width*0.8),y:Math.round(viewport.height*0.1),width:Math.round(viewport.width*0.06),height:Math.round(viewport.height*0.06)};
-    const waitImage = async (client: typeof a) => {
+    const waitImage = async (client: typeof a, label: string) => {
       const deadline=Date.now()+15000;
+      let greenRatio: number;
       while(true){
-        const pixels=(await captureCanvasSample(client.page,imageRoi)).pixels ?? [];
+        // A transferred canvas can be visible in the compositor before drawImage readback
+        // sees its pixels. Compare the same colour in the visible canvas instead.
+        const pixels = PNG.sync.read(await captureCanvasPng(client.page, imageRoi, true)).data;
         let green=0;
         for(let index=0;index<pixels.length;index+=4)if(Math.abs(pixels[index]!-22)<5&&Math.abs(pixels[index+1]!-163)<5&&Math.abs(pixels[index+2]!-74)<5)green++;
-        if(green>pixels.length/8)return;
-        if(Date.now()>deadline)throw new Error("Image bytes did not reach the canvas");
-        await client.page.waitForTimeout(40);
+        greenRatio = green / (pixels.length / 4);
+        if (greenRatio > 0.5) return;
+        if (Date.now() > deadline) break;
+        await delay(100);
       }
+      const dir = path.join(context.config.reportDir, "artifacts", "apg-image");
+      await saveCanvasPng(client.page, path.join(dir, `${label}.png`));
+      const frames = readPageDiagnostics(client.page)?.frames.slice(-16);
+      throw new Error(`APG image missing on ${label}: green pixel ratio ${greenRatio}; recent frames: ${JSON.stringify(frames)}`);
     };
-    await Promise.all([waitImage(a),waitImage(b)]);
+    await Promise.all([waitImage(a, "author"), waitImage(b, "peer")]);
     if(batchFrames<5)throw new Error("Plugin templates did not use atomic batches");
     cli("disable","aevia.shape-template");
     disabled = true;
@@ -172,8 +181,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     await insertButton.waitFor({state:"detached",timeout:30000});
     const user = await joinRoom(context.config,roomId,"APGLate");
     late = await open(user);
-    await waitForNonBlankCanvas(late.page, { timeoutMs: 20000 });
-    await waitImage(late);
+    await waitImage(late, "late-joiner");
     const replayDir = path.join(context.config.reportDir,"artifacts","apg-replay");
     const replay = await compareCanvasPages(b.page,late.page,{threshold:0.012,diffPath:path.join(replayDir,"diff.png")});
     if (replay.diffRatio > replay.passThreshold) {
