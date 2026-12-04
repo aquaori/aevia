@@ -68,22 +68,36 @@ const request = <T>(
 	payload: Record<string, unknown>,
 	predicate: (data: Record<string, unknown>) => boolean,
 	label: string,
-	transfer: Transferable[] = []
+	timeoutMs = 2000
 ) =>
 	new Promise<T>((resolve, reject) => {
-		const timer = window.setTimeout(() => {
+		const cleanup = () => {
+			window.clearTimeout(timer);
 			worker.removeEventListener("message", onMessage);
+			worker.removeEventListener("error", onError);
+		};
+		const timer = window.setTimeout(() => {
+			cleanup();
 			reject(new Error(`timed out waiting for ${label}`));
-		}, 2000);
+		}, timeoutMs);
 		const onMessage = (event: MessageEvent) => {
 			const data = event.data as Record<string, unknown>;
 			if (!predicate(data)) return;
-			window.clearTimeout(timer);
-			worker.removeEventListener("message", onMessage);
+			cleanup();
 			resolve(data as T);
 		};
+		const onError = (event: ErrorEvent) => {
+			cleanup();
+			reject(new Error(`Worker error while waiting for ${label}: ${event.message || "no browser error details"}`));
+		};
 		worker.addEventListener("message", onMessage);
-		worker.postMessage(payload, transfer);
+		worker.addEventListener("error", onError);
+		try {
+			worker.postMessage(payload);
+		} catch (error) {
+			cleanup();
+			reject(error);
+		}
 	});
 
 const waitForFrames = () =>
@@ -151,6 +165,11 @@ describe("canvas worker init render stream", () => {
 
 	it("processes ring and transferable batches in message order", async () => {
 		worker = new Worker(new URL("../../src/workers/canvasWorker.ts", import.meta.url), { type: "module" });
+		// Vite's first request loads a module graph before the Worker can handle any messages.
+		// Give startup its own deadline so the batch timing starts with a responsive Worker.
+		await request(worker,
+			{ type: "get-render-watermarks", data: { requestId: "worker-ready", epoch: 0 } },
+			(data) => data.type === "render-watermarks" && data.requestId === "worker-ready", "Worker startup", 10000);
 		worker.postMessage({ type: "begin-init-stream", data: { pageId: 0 } });
 		const entry = (dispatchSeq: number) => ({ cmd: { id: `op-${dispatchSeq}`, type: "scene-op", sceneOperation: {} }, epoch: 1, dispatchSeq });
 		if (globalThis.crossOriginIsolated && typeof SharedArrayBuffer !== "undefined") {
@@ -167,7 +186,7 @@ describe("canvas worker init render stream", () => {
 			{ type: "get-render-watermarks", data: { requestId: "batch-order", epoch: 1 } },
 			(data) => data.type === "render-watermarks" && data.requestId === "batch-order", "batch order");
 		expect(status.processedDispatchSeq).toBe(1302);
-	});
+	}, 15000);
 
 	it("quarantines missing text from a complete initialization and reports it", async () => {
 		worker = new Worker(new URL("../../src/workers/canvasWorker.ts", import.meta.url), { type: "module" });
@@ -243,13 +262,10 @@ describe("canvas worker init render stream", () => {
 				expect((await decoded)[0]?.pageId).toBe(1);
 
 				worker = new Worker(new URL("../../src/workers/canvasWorker.ts", import.meta.url), { type: "module" });
-				const workerError = new Promise<never>((_, reject) => {
-					worker!.addEventListener("error", (event) => reject(new Error(event.message)), { once: true });
-				});
 				worker.postMessage({ type: "lab-configure", data: { enabled: true } });
 				worker.postMessage({ type: "begin-init-stream", data: { pageId: 1 } });
 				worker.postMessage({ type: "finish-init-stream" });
-				await Promise.race([flatPointsFromScene(worker), workerError]);
+				await flatPointsFromScene(worker);
 			} finally {
 				bridge.dispose();
 				session.unmount();
