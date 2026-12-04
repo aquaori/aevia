@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import type { CaseResult, SuiteContext } from "./types";
 import { createRoomWithUsers, joinRoom, ProtocolClient } from "./protocol-driver";
-import { drawLine, openRoomPage } from "./ui-driver";
-import { captureCanvasSample, compareCanvasPages, waitForCanvasChange, waitForNonBlankCanvas } from "./canvas-observer";
+import { drawLine, openRoomPage, readPageDiagnostics } from "./ui-driver";
+import { captureCanvasSample, compareCanvasPages, waitForCanvasChange, waitForVisibleScreenshotContent } from "./canvas-observer";
 
 /** Deployment CLI controls both guest clients; the browser cannot grant a disabled tool. */
 export async function runNativePluginTools(context: SuiteContext): Promise<Omit<CaseResult, "id" | "durationMs">> {
@@ -22,15 +22,26 @@ export async function runNativePluginTools(context: SuiteContext): Promise<Omit<
  let b: typeof a | undefined, late: typeof a | undefined;
  let disabled = false;
  const protocol = new ProtocolClient(context.config, users[0]!);
+ const waitForPen = async (client: typeof a, timeoutMs: number, description: string) => {
+  try {
+   await waitForVisibleScreenshotContent(client.page, { timeoutMs, roi:strokeRoi });
+  } catch (error) {
+   const evidence = readPageDiagnostics(client.page);
+   throw new Error(`${description}: ${error}; recent frames: ${JSON.stringify(evidence?.frames.slice(-12))}`, { cause: error });
+  }
+ };
  try {
   b = await openRoomPage(context.browser, context.config, users[1]!);
   for (const client of [a, b]) {
-   await client.page.getByTestId("apg-panel").locator("summary").click();
+   const panel = client.page.getByTestId("apg-panel").locator("summary");
+   await panel.click();
    if (await client.page.locator('[data-apg-plugin^="aevia.native-"] button').count()) throw new Error("A guest can manage a native system plugin");
+   await panel.click();
   }
+  await a.page.getByRole("button", { name: "画笔工具", exact: true }).waitFor({ timeout: 20000 });
   await a.page.keyboard.press("p");
   await drawLine(a.page, 250, 300, 450, 420, 8);
-  await waitForNonBlankCanvas(b.page, { timeoutMs: 15000, roi:strokeRoi });
+  await waitForPen(b, 15000, `Peer did not render the initial pen stroke (sent tools: ${createdTools.join(", ")})`);
   if (createdTools[0] !== "pen") throw new Error("System brush plugin did not enable the pen");
   await protocol.connect();
   cli("disable"); disabled = true;
@@ -43,10 +54,10 @@ export async function runNativePluginTools(context: SuiteContext): Promise<Omit<
   catch (error) { if (!String(error).includes("PLUGIN_DISABLED")) throw error; rejected = true; }
   if (!rejected) throw new Error("The server accepted a forged stroke while brushes were disabled");
   await Promise.all([a.page.waitForResponse(response => response.url().endsWith("/api/apg/catalog") && response.status() === 200), a.page.reload()]);
-  await waitForNonBlankCanvas(a.page, { timeoutMs: 20000, roi:strokeRoi });
+  await waitForPen(a, 20000, "Reload did not restore the existing pen stroke");
   if (await a.page.getByRole("button", { name: "画笔工具", exact: true }).count()) throw new Error("Reload restored the disabled default pen");
   late = await openRoomPage(context.browser, context.config, await joinRoom(context.config, roomId, "NativeReplay"));
-  await waitForNonBlankCanvas(late.page, { timeoutMs: 20000, roi:strokeRoi });
+  await waitForPen(late, 20000, "The late joiner did not replay the existing pen stroke");
   const live = await compareCanvasPages(a.page, b.page, {threshold:.012}), replay = await compareCanvasPages(a.page, late.page, {threshold:.012});
   if (live.diffRatio > live.passThreshold || replay.diffRatio > replay.passThreshold) throw new Error("Plugin revocation changed existing scene replay");
   cli("enable"); disabled = false;

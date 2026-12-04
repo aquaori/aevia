@@ -64,15 +64,33 @@ describe("cloneCommandForStateSync", () => {
 });
 
 describe("worker acknowledgement isolation", () => {
-	it("validates initialization operations when drawing uses the main-thread fallback", () => {
-		const messages: Array<{ type: string }> = [];
-		vi.stubGlobal("Worker", class { postMessage(message: { type: string }) { messages.push(message); } terminate() {} });
-		const bridge = createRenderWorkerBridge({ onMainPoints: () => {} });
+	it("keeps the committed scene when a point preview arrives late in main-thread mode", () => {
+		const messages: Array<{ type: string; data?: { epoch?: number } }> = [];
+		let deliver: (data: unknown) => void;
+		vi.stubGlobal("Worker", class {
+			onmessage?: (event: { data: unknown }) => void;
+			constructor() { deliver = data => this.onmessage?.({ data }); }
+			postMessage(message: { type: string; data?: { epoch?: number } }) { messages.push(message); }
+			terminate() {}
+		});
+		const onMainPoints = vi.fn();
+		const bridge = createRenderWorkerBridge({ onMainPoints });
 		try {
 			bridge.init();
 			expect(bridge.isOffscreenEnabled()).toBe(false);
+			bridge.beginInitRenderStream(0);
+			bridge.appendInitRenderBinaryChunk({}, new ArrayBuffer(0));
+			const preview = { type: "init-render-points-decoded", epoch: messages.at(-1)!.data!.epoch, points: [{ x: 0.1, y: 0.2 }] };
+			deliver!(preview);
+			expect(onMainPoints).toHaveBeenCalledOnce();
 			bridge.setInitSceneOperations([], 0);
 			expect(messages.some(({ type }) => type === "set-init-scene-operations")).toBe(true);
+			deliver!(preview);
+			expect(onMainPoints).toHaveBeenCalledOnce();
+			bridge.beginInitRenderStream(1);
+			bridge.appendInitRenderBinaryChunk({}, new ArrayBuffer(0));
+			deliver!({ ...preview, epoch: messages.at(-1)!.data!.epoch });
+			expect(onMainPoints).toHaveBeenCalledTimes(2);
 		} finally { bridge.dispose(); vi.unstubAllGlobals(); }
 	});
 	it("preserves interleaved stroke order before a scene query", async () => {
