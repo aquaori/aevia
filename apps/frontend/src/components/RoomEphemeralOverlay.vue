@@ -1,10 +1,12 @@
 <!-- File role: host-rendered ephemeral overlay for APG plugins (reaction spray brush, cursor chat, rainbow laser, clean spotlight, custom studio timer, dot voting, and option polls). -->
 <script setup lang="ts">
 	import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+	import { toast } from "vue-sonner";
 	import {
 		BarChart3,
 		Check,
 		CircleDot,
+		Palette,
 		Plus,
 		Timer,
 		Trash2,
@@ -12,7 +14,7 @@
 	} from "lucide-vue-next";
 	import type { ApgEphemeralPayload } from "../service/apgRuntime";
 
-	type OverlayMode = "none" | "laser" | "spotlight" | "cursor-chat-input" | "dot-vote" | "reaction-brush";
+	type OverlayMode = "none" | "laser" | "spotlight" | "cursor-chat-place" | "cursor-chat-input" | "dot-vote" | "reaction-brush";
 
 	interface BurstParticle {
 		x: number;
@@ -34,12 +36,13 @@
 	}
 
 	interface ChatBubble {
+		id: string;
 		userId: string;
 		userName: string;
 		text: string;
 		x: number;
 		y: number;
-		expiresAt: number;
+		pageId: number;
 	}
 
 	interface StudioTimerState {
@@ -47,12 +50,16 @@
 		endsAt: number;
 		durationMs: number;
 		celebrated: boolean;
+		initiatorId: string;
+		initiatorName: string;
 	}
 
 	interface DotVoteSession {
 		active: boolean;
 		topic: string;
 		maxVotes: number;
+		initiatorId: string;
+		initiatorName: string;
 	}
 
 	interface VoteDot {
@@ -69,18 +76,40 @@
 		id: string;
 		topic: string;
 		options: string[];
+		colors: string[];
 		votes: Record<string, number>; // userId -> optionIndex
+		initiatorId: string;
+		initiatorName: string;
+	}
+
+	interface PollSetupOption {
+		label: string;
+		color: string;
 	}
 
 	const VOTE_COLORS = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#3b82f6", "#a855f7"] as const;
-	const POLL_PALETTE = [
-		{ bar: "bg-indigo-500/20", badge: "bg-indigo-100 text-indigo-700", text: "text-indigo-600", border: "border-indigo-400" },
-		{ bar: "bg-pink-500/20", badge: "bg-pink-100 text-pink-700", text: "text-pink-600", border: "border-pink-400" },
-		{ bar: "bg-amber-500/22", badge: "bg-amber-100 text-amber-700", text: "text-amber-600", border: "border-amber-400" },
-		{ bar: "bg-emerald-500/20", badge: "bg-emerald-100 text-emerald-700", text: "text-emerald-600", border: "border-emerald-400" },
-		{ bar: "bg-sky-500/20", badge: "bg-sky-100 text-sky-700", text: "text-sky-600", border: "border-sky-400" },
-		{ bar: "bg-violet-500/20", badge: "bg-violet-100 text-violet-700", text: "text-violet-600", border: "border-violet-400" },
+	const POLL_COLOR_SWATCHES = [
+		"#6366f1", // indigo
+		"#ec4899", // pink
+		"#f59e0b", // amber
+		"#10b981", // emerald
+		"#0ea5e9", // sky
+		"#8b5cf6", // violet
+		"#ef4444", // rose-red
+		"#14b8a6", // teal
 	] as const;
+
+	const hexToRgba = (hex: string, alpha: number) => {
+		const clean = hex.replace("#", "");
+		const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+		const num = Number.parseInt(full, 16);
+		if (!Number.isFinite(num)) return `rgba(99, 102, 241, ${alpha})`;
+		const r = (num >> 16) & 255;
+		const g = (num >> 8) & 255;
+		const b = num & 255;
+		return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+	};
+
 	const pickVoteColor = (uid: string) => {
 		let hash = 0;
 		for (let i = 0; i < uid.length; i += 1) hash = (hash * 31 + uid.charCodeAt(i)) | 0;
@@ -90,6 +119,7 @@
 	const props = defineProps<{
 		userId: string;
 		userName: string;
+		isOwner?: boolean;
 		pageId: number;
 		cursorX: number;
 		cursorY: number;
@@ -104,7 +134,13 @@
 	const activeMode = ref<OverlayMode>("none");
 	const reactionBrushEmoji = ref("🎉");
 	const chatDraft = ref("");
+	const pinnedChatPos = ref<{ x: number; y: number } | null>(null);
 	const chatBubbles = ref<ChatBubble[]>([]);
+	const dismissedCommentIds = ref<Set<string>>(new Set());
+
+	const visibleChatBubbles = computed(() =>
+		chatBubbles.value.filter((b) => b.pageId === props.pageId && !dismissedCommentIds.value.has(b.id))
+	);
 
 	// Timer state + setup modal
 	const studioTimer = ref<StudioTimerState | null>(null);
@@ -114,9 +150,10 @@
 	const timerSetupMinutes = ref(3);
 	const timerSetupSeconds = ref(0);
 	let timerInterval: ReturnType<typeof setInterval> | null = null;
+	let timerAutoDismissTimeout: ReturnType<typeof setTimeout> | null = null;
 
 	// Dot voting state + setup modal
-	const dotVoteSession = ref<DotVoteSession>({ active: false, topic: "圆点投票", maxVotes: 3 });
+	const dotVoteSession = ref<DotVoteSession>({ active: false, topic: "圆点投票", maxVotes: 3, initiatorId: "", initiatorName: "" });
 	const voteDots = ref<VoteDot[]>([]);
 	const showDotVoteSetup = ref(false);
 	const dotVoteSetupTopic = ref("选出最赞的创意方案");
@@ -124,14 +161,40 @@
 
 	// Option Poll state + setup modal
 	const pollSession = ref<PollSession | null>(null);
+	const pollBarsRevealed = ref(false);
 	const showPollSetup = ref(false);
+	const activeColorPickerIdx = ref<number | null>(null);
 	const pollSetupTopic = ref("大家更倾向哪个方案？");
-	const pollSetupOptions = ref<string[]>(["方案 A", "方案 B", "方案 C"]);
+	const pollSetupOptions = ref<PollSetupOption[]>([
+		{ label: "方案 A", color: POLL_COLOR_SWATCHES[0] },
+		{ label: "方案 B", color: POLL_COLOR_SWATCHES[1] },
+		{ label: "方案 C", color: POLL_COLOR_SWATCHES[3] },
+	]);
+
+	const canStopTimer = computed(() =>
+		!studioTimer.value?.initiatorId || studioTimer.value.initiatorId === props.userId || !!props.isOwner
+	);
+	const canStopDotVote = computed(() =>
+		!dotVoteSession.value.initiatorId || dotVoteSession.value.initiatorId === props.userId || !!props.isOwner
+	);
+	const canStopPoll = computed(() =>
+		!pollSession.value?.initiatorId || pollSession.value.initiatorId === props.userId || !!props.isOwner
+	);
 
 	const particles: BurstParticle[] = [];
 	const laserStrokes = new Map<string, LaserPoint[]>();
-	let remoteSpotlight: { x: number; y: number; expiresAt: number } | null = null;
+	let remoteSpotlight: { userId: string; userName: string; x: number; y: number; expiresAt: number } | null = null;
 	let localSpotlightPos: { x: number; y: number } | null = null;
+	// Smooth iris-in / iris-out spotlight animation state
+	let spotlightIris = {
+		active: false,
+		closing: false,
+		x: 0.5,
+		y: 0.5,
+		startedAt: 0,
+		fromProgress: 0,
+		currentProgress: 0,
+	};
 	let localLaserDrawing = false;
 	let localLaserStrokeId = "";
 	let localSprayDown = false;
@@ -168,15 +231,18 @@
 		activeMode.value === "laser" ||
 		activeMode.value === "spotlight" ||
 		activeMode.value === "dot-vote" ||
-		activeMode.value === "reaction-brush"
+		activeMode.value === "reaction-brush" ||
+		activeMode.value === "cursor-chat-place"
 	);
 
 	const chatInputStyle = computed(() => {
 		const maxW = typeof window !== "undefined" ? window.innerWidth : 1280;
 		const maxH = typeof window !== "undefined" ? window.innerHeight : 720;
+		const px = pinnedChatPos.value ? pinnedChatPos.value.x * maxW : (props.cursorX || 320);
+		const py = pinnedChatPos.value ? pinnedChatPos.value.y * maxH : (props.cursorY || 240);
 		return {
-			left: `${Math.min(Math.max(24, props.cursorX || 320), maxW - 260)}px`,
-			top: `${Math.min(Math.max(72, props.cursorY || 240), maxH - 96)}px`,
+			left: `${Math.min(Math.max(24, px), maxW - 280)}px`,
+			top: `${Math.min(Math.max(72, py), maxH - 110)}px`,
 		};
 	});
 
@@ -211,9 +277,23 @@
 				if (choice === idx) count += 1;
 			}
 			const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-			return { index: idx, label, count, pct };
+			const color = session.colors[idx] ?? POLL_COLOR_SWATCHES[idx % POLL_COLOR_SWATCHES.length]!;
+			return { index: idx, label, count, pct, color };
 		});
 	});
+
+	const triggerPollBarsReveal = () => {
+		pollBarsRevealed.value = false;
+		if (typeof requestAnimationFrame !== "undefined") {
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					pollBarsRevealed.value = true;
+				});
+			});
+		} else {
+			pollBarsRevealed.value = true;
+		}
+	};
 
 	const normalizedPos = (clientX: number, clientY: number) => ({
 		x: Math.max(0, Math.min(1, clientX / Math.max(1, window.innerWidth))),
@@ -266,23 +346,34 @@
 		});
 	};
 
-	const upsertBubble = (userId: string, userName: string, text: string, x: number, y: number, ttlMs = 3500) => {
+	const addCommentPin = (
+		id: string,
+		userId: string,
+		userName: string,
+		text: string,
+		x: number,
+		y: number,
+		pageId = props.pageId
+	) => {
 		const trimmed = text.trim();
-		const now = Date.now();
-		if (!trimmed) {
-			chatBubbles.value = chatBubbles.value.filter((b) => b.userId !== userId);
-			return;
-		}
+		if (!trimmed) return;
+		if (chatBubbles.value.some((b) => b.id === id)) return;
 		const next: ChatBubble = {
+			id,
 			userId,
 			userName: userName || "协作者",
-			text: trimmed.slice(0, 120),
+			text: trimmed.slice(0, 160),
 			x,
 			y,
-			expiresAt: now + ttlMs,
+			pageId,
 		};
-		chatBubbles.value = [...chatBubbles.value.filter((b) => b.userId !== userId), next];
-		ensureLoop();
+		chatBubbles.value = [...chatBubbles.value, next];
+	};
+
+	const dismissCommentLocal = (id: string) => {
+		const next = new Set(dismissedCommentIds.value);
+		next.add(id);
+		dismissedCommentIds.value = next;
 	};
 
 	const appendLaserPoint = (strokeId: string, x: number, y: number) => {
@@ -299,10 +390,27 @@
 			clearInterval(timerInterval);
 			timerInterval = null;
 		}
+		if (timerAutoDismissTimeout) {
+			clearTimeout(timerAutoDismissTimeout);
+			timerAutoDismissTimeout = null;
+		}
 	};
 
-	const startTimerLocal = (durationMs: number, label: string, endsAt = Date.now() + durationMs) => {
-		studioTimer.value = { label: label || "协作倒计时", endsAt, durationMs, celebrated: false };
+	const startTimerLocal = (
+		durationMs: number,
+		label: string,
+		endsAt = Date.now() + durationMs,
+		initiatorId = props.userId,
+		initiatorName = props.userName || "协作者"
+	) => {
+		studioTimer.value = {
+			label: label || "协作倒计时",
+			endsAt,
+			durationMs,
+			celebrated: false,
+			initiatorId,
+			initiatorName,
+		};
 		timerNowMs.value = Date.now();
 		stopTimerTick();
 		timerInterval = setInterval(() => {
@@ -312,12 +420,21 @@
 				spawnBurst(0.5, 0.14, "🎉", 12);
 				spawnBurst(0.42, 0.16, "✨", 8);
 				spawnBurst(0.58, 0.16, "🔔", 8);
-				stopTimerTick();
+				if (timerInterval) {
+					clearInterval(timerInterval);
+					timerInterval = null;
+				}
+				// Stay visible briefly on "时间到!" then auto-dismiss cleanly
+				timerAutoDismissTimeout = setTimeout(() => {
+					timerAutoDismissTimeout = null;
+					studioTimer.value = null;
+				}, 5000);
 			}
 		}, 250);
 	};
 
 	const stopStudioTimer = (broadcast = true) => {
+		if (broadcast && !canStopTimer.value) return;
 		studioTimer.value = null;
 		stopTimerTick();
 		if (broadcast) {
@@ -331,23 +448,47 @@
 		const label = timerSetupTopic.value.trim().slice(0, 48) || "协作倒计时";
 		const endsAt = Date.now() + durationMs;
 		showTimerSetup.value = false;
-		startTimerLocal(durationMs, label, endsAt);
-		props.onBroadcast({ kind: "studio-timer", action: "start", durationMs, label, endsAt, pageId: props.pageId });
+		startTimerLocal(durationMs, label, endsAt, props.userId, props.userName);
+		props.onBroadcast({
+			kind: "studio-timer",
+			action: "start",
+			durationMs,
+			label,
+			endsAt,
+			initiatorId: props.userId,
+			initiatorName: props.userName,
+			pageId: props.pageId,
+		});
 	};
 
 	const confirmStartDotVote = () => {
 		const maxVotes = Math.max(1, Math.min(10, Math.round(dotVoteSetupMax.value)));
 		const topic = dotVoteSetupTopic.value.trim().slice(0, 64) || "圆点投票";
 		showDotVoteSetup.value = false;
-		dotVoteSession.value = { active: true, topic, maxVotes };
+		dotVoteSession.value = {
+			active: true,
+			topic,
+			maxVotes,
+			initiatorId: props.userId,
+			initiatorName: props.userName,
+		};
 		activeMode.value = "dot-vote";
 		notifyDotVoteState();
-		props.onBroadcast({ kind: "dot-vote", action: "start", maxVotes, topic, pageId: props.pageId });
+		props.onBroadcast({
+			kind: "dot-vote",
+			action: "start",
+			maxVotes,
+			topic,
+			initiatorId: props.userId,
+			initiatorName: props.userName,
+			pageId: props.pageId,
+		});
 	};
 
 	const clearAllVotes = (broadcast = true) => {
+		if (broadcast && !canStopDotVote.value) return;
 		voteDots.value = voteDots.value.filter((d) => d.pageId !== props.pageId);
-		dotVoteSession.value = { ...dotVoteSession.value, active: false };
+		dotVoteSession.value = { ...dotVoteSession.value, active: false, initiatorId: "", initiatorName: "" };
 		if (activeMode.value === "dot-vote") activeMode.value = "none";
 		notifyDotVoteState();
 		if (broadcast) {
@@ -370,22 +511,61 @@
 
 	const addPollOption = () => {
 		if (pollSetupOptions.value.length >= 6) return;
-		pollSetupOptions.value = [...pollSetupOptions.value, `选项 ${pollSetupOptions.value.length + 1}`];
+		const nextIdx = pollSetupOptions.value.length;
+		pollSetupOptions.value = [
+			...pollSetupOptions.value,
+			{
+				label: `选项 ${String.fromCharCode(65 + nextIdx)}`,
+				color: POLL_COLOR_SWATCHES[nextIdx % POLL_COLOR_SWATCHES.length]!,
+			},
+		];
 	};
 
 	const removePollOption = (idx: number) => {
 		if (pollSetupOptions.value.length <= 2) return;
 		pollSetupOptions.value = pollSetupOptions.value.filter((_, i) => i !== idx);
+		if (activeColorPickerIdx.value === idx) activeColorPickerIdx.value = null;
+	};
+
+	const setPollOptionColor = (idx: number, color: string) => {
+		const target = pollSetupOptions.value[idx];
+		if (!target) return;
+		target.color = color;
+		activeColorPickerIdx.value = null;
 	};
 
 	const confirmStartPoll = () => {
 		const topic = pollSetupTopic.value.trim().slice(0, 64) || "团队选项投票";
-		const options = pollSetupOptions.value.map((o) => o.trim().slice(0, 40)).filter(Boolean);
-		if (options.length < 2) return;
+		const cleaned = pollSetupOptions.value
+			.map((o) => ({ label: o.label.trim().slice(0, 40), color: o.color }))
+			.filter((o) => o.label.length > 0);
+		if (cleaned.length < 2) return;
 		const id = `poll:${Date.now()}`;
+		const options = cleaned.map((o) => o.label);
+		const colors = cleaned.map((o) => o.color);
 		showPollSetup.value = false;
-		pollSession.value = { id, topic, options, votes: {} };
-		props.onBroadcast({ kind: "poll-vote", action: "start", pollId: id, topic, options, pageId: props.pageId });
+		activeColorPickerIdx.value = null;
+		pollBarsRevealed.value = false;
+		pollSession.value = {
+			id,
+			topic,
+			options,
+			colors,
+			votes: {},
+			initiatorId: props.userId,
+			initiatorName: props.userName,
+		};
+		props.onBroadcast({
+			kind: "poll-vote",
+			action: "start",
+			pollId: id,
+			topic,
+			options,
+			colors,
+			initiatorId: props.userId,
+			initiatorName: props.userName,
+			pageId: props.pageId,
+		});
 	};
 
 	const castPollVote = (optionIndex: number) => {
@@ -394,6 +574,7 @@
 			...pollSession.value,
 			votes: { ...pollSession.value.votes, [props.userId]: optionIndex },
 		};
+		triggerPollBarsReveal();
 		props.onBroadcast({
 			kind: "poll-vote-cast",
 			pollId: pollSession.value.id,
@@ -403,10 +584,39 @@
 	};
 
 	const closePoll = (broadcast = true) => {
+		if (broadcast && !canStopPoll.value) return;
 		pollSession.value = null;
+		pollBarsRevealed.value = false;
 		if (broadcast) {
 			props.onBroadcast({ kind: "poll-vote", action: "clear", pageId: props.pageId });
 		}
+	};
+
+	// Stable age-based rainbow color sampling (0 = tail blue -> 0.35 violet -> 0.7 pink -> 1.0 head amber)
+	// Never depends on stroke bounding-box or tail->head vector, so colors NEVER flicker or jump on curves/loops.
+	const sampleLaserRgba = (t: number, alpha: number) => {
+		const clamped = Math.max(0, Math.min(1, t));
+		const stops: [number, number, number, number][] = [
+			[0, 37, 99, 235],
+			[0.35, 124, 58, 237],
+			[0.7, 236, 72, 153],
+			[1, 245, 158, 11],
+		];
+		let s0 = stops[0]!;
+		let s1 = stops[stops.length - 1]!;
+		for (let i = 0; i < stops.length - 1; i += 1) {
+			if (clamped >= stops[i]![0] && clamped <= stops[i + 1]![0]) {
+				s0 = stops[i]!;
+				s1 = stops[i + 1]!;
+				break;
+			}
+		}
+		const span = Math.max(0.0001, s1[0] - s0[0]);
+		const f = (clamped - s0[0]) / span;
+		const r = Math.round(s0[1] + (s1[1] - s0[1]) * f);
+		const g = Math.round(s0[2] + (s1[2] - s0[2]) * f);
+		const b = Math.round(s0[3] + (s1[3] - s0[3]) * f);
+		return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
 	};
 
 	const drawFrame = (now: number) => {
@@ -414,10 +624,6 @@
 		let keepRunning = false;
 
 		const wallNow = Date.now();
-		if (chatBubbles.value.some((b) => b.expiresAt <= wallNow)) {
-			chatBubbles.value = chatBubbles.value.filter((b) => b.expiresAt > wallNow);
-		}
-		if (chatBubbles.value.length > 0) keepRunning = true;
 
 		if (canvas) {
 			const dpr = window.devicePixelRatio || 1;
@@ -433,37 +639,76 @@
 				ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 				ctx.clearRect(0, 0, w, h);
 
-				// 1. Spotlight Mask + Crisp Clean White Ring (dark vignette mask, ZERO fuzzy shadow around the white ring)
-				const spot =
+				// 1. Spotlight Mask + Crisp Clean White Ring with smooth Iris-In / Iris-Out animation
+				const activeSpot =
 					activeMode.value === "spotlight" && localSpotlightPos
 						? localSpotlightPos
 						: remoteSpotlight && remoteSpotlight.expiresAt > wallNow
 							? remoteSpotlight
 							: null;
-				if (spot) {
-					keepRunning = true;
-					const sx = spot.x * w;
-					const sy = spot.y * h;
-					const radius = 92;
-
-					// Dark spotlight backdrop with clean circular cutout
-					ctx.save();
-					ctx.beginPath();
-					ctx.rect(0, 0, w, h);
-					ctx.arc(sx, sy, radius, 0, Math.PI * 2, true);
-					ctx.fillStyle = "rgba(15, 23, 42, 0.42)";
-					ctx.fill("evenodd");
-
-					// Crisp white ring with zero glow/shadow
-					ctx.beginPath();
-					ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-					ctx.strokeStyle = "rgba(255, 255, 255, 0.95)";
-					ctx.lineWidth = 2.5;
-					ctx.stroke();
-					ctx.restore();
+				if (activeSpot) {
+					if (!spotlightIris.active || spotlightIris.closing) {
+						spotlightIris = {
+							active: true,
+							closing: false,
+							x: activeSpot.x,
+							y: activeSpot.y,
+							startedAt: now,
+							fromProgress: spotlightIris.currentProgress,
+							currentProgress: spotlightIris.currentProgress,
+						};
+					} else {
+						spotlightIris.x = activeSpot.x;
+						spotlightIris.y = activeSpot.y;
+					}
+				} else if (spotlightIris.active && !spotlightIris.closing) {
+					spotlightIris.closing = true;
+					spotlightIris.startedAt = now;
+					spotlightIris.fromProgress = spotlightIris.currentProgress;
 				}
 
-				// 2. Rainbow Ephemeral Laser Trails (1.4s decay)
+				if (spotlightIris.active) {
+					const animDuration = spotlightIris.closing ? 240 : 280;
+					const rawT = Math.min(1, Math.max(0, (now - spotlightIris.startedAt) / animDuration));
+					const eased = 1 - Math.pow(1 - rawT, 3);
+					spotlightIris.currentProgress = spotlightIris.closing
+						? spotlightIris.fromProgress * (1 - eased)
+						: spotlightIris.fromProgress + (1 - spotlightIris.fromProgress) * eased;
+
+					if (spotlightIris.closing && rawT >= 1) {
+						spotlightIris.active = false;
+						spotlightIris.closing = false;
+						spotlightIris.currentProgress = 0;
+					} else {
+						keepRunning = true;
+						const sx = spotlightIris.x * w;
+						const sy = spotlightIris.y * h;
+						const maxRadius = Math.hypot(Math.max(sx, w - sx), Math.max(sy, h - sy)) + 24;
+						const targetRadius = 92;
+						const p = spotlightIris.currentProgress;
+						const radius = maxRadius - (maxRadius - targetRadius) * p;
+						const maskAlpha = 0.44 * p;
+
+						ctx.save();
+						ctx.beginPath();
+						ctx.rect(0, 0, w, h);
+						ctx.arc(sx, sy, Math.max(targetRadius, radius), 0, Math.PI * 2, true);
+						ctx.fillStyle = `rgba(15, 23, 42, ${maskAlpha.toFixed(3)})`;
+						ctx.fill("evenodd");
+
+						// Crisp white ring with zero glow/shadow (fades smoothly with iris)
+						if (p > 0.15) {
+							ctx.beginPath();
+							ctx.arc(sx, sy, Math.max(targetRadius, radius), 0, Math.PI * 2);
+							ctx.strokeStyle = `rgba(255, 255, 255, ${(0.95 * p).toFixed(3)})`;
+							ctx.lineWidth = 2.5;
+							ctx.stroke();
+						}
+						ctx.restore();
+					}
+				}
+
+				// 2. Smooth Continuous Tapered Rainbow Laser Trail (quadratic spline ribbon — ZERO joint beads!)
 				const laserTtl = 1400;
 				for (const [strokeId, pts] of laserStrokes.entries()) {
 					const fresh = pts.filter((pt) => now - pt.time < laserTtl);
@@ -474,32 +719,102 @@
 					laserStrokes.set(strokeId, fresh);
 					keepRunning = true;
 					if (fresh.length >= 2) {
-						const first = fresh[0]!;
-						const last = fresh[fresh.length - 1]!;
-						const grad = ctx.createLinearGradient(first.x * w, first.y * h, last.x * w, last.y * h);
-						grad.addColorStop(0, "rgba(37, 99, 235, 0.15)");
-						grad.addColorStop(0.35, "rgba(124, 58, 237, 0.72)");
-						grad.addColorStop(0.7, "rgba(236, 72, 153, 0.92)");
-						grad.addColorStop(1, "rgba(245, 158, 11, 1)");
-						ctx.save();
-						ctx.lineCap = "round";
-						ctx.lineJoin = "round";
-						for (let i = 1; i < fresh.length; i += 1) {
-							const a = fresh[i - 1]!;
-							const b = fresh[i]!;
-							const age = (now - b.time) / laserTtl;
-							const alpha = Math.max(0, 1 - age);
-							ctx.beginPath();
-							ctx.moveTo(a.x * w, a.y * h);
-							ctx.lineTo(b.x * w, b.y * h);
-							ctx.strokeStyle = grad;
-							ctx.globalAlpha = alpha;
-							ctx.lineWidth = Math.max(1.5, 7 * alpha);
-							ctx.shadowColor = "rgba(236, 72, 153, 0.55)";
-							ctx.shadowBlur = 12 * alpha;
-							ctx.stroke();
+						// Build smooth quadratic midpoint samples
+						const sampled: Array<{ x: number; y: number; alpha: number }> = [];
+						for (let i = 0; i < fresh.length; i += 1) {
+							const curr = fresh[i]!;
+							const currAlpha = Math.max(0, 1 - (now - curr.time) / laserTtl);
+							const cx = curr.x * w;
+							const cy = curr.y * h;
+							if (i === 0) {
+								sampled.push({ x: cx, y: cy, alpha: currAlpha });
+							} else if (i === fresh.length - 1) {
+								const prev = fresh[i - 1]!;
+								const px = prev.x * w;
+								const py = prev.y * h;
+								const prevAlpha = Math.max(0, 1 - (now - prev.time) / laserTtl);
+								sampled.push({ x: (px + cx) * 0.5, y: (py + cy) * 0.5, alpha: (prevAlpha + currAlpha) * 0.5 });
+								sampled.push({ x: cx, y: cy, alpha: currAlpha });
+							} else {
+								const prev = fresh[i - 1]!;
+								const next = fresh[i + 1]!;
+								const p0x = (prev.x * w + cx) * 0.5;
+								const p0y = (prev.y * h + cy) * 0.5;
+								const p2x = (cx + next.x * w) * 0.5;
+								const p2y = (cy + next.y * h) * 0.5;
+								const prevAlpha = Math.max(0, 1 - (now - prev.time) / laserTtl);
+								const nextAlpha = Math.max(0, 1 - (now - next.time) / laserTtl);
+								const a0 = (prevAlpha + currAlpha) * 0.5;
+								const a2 = (currAlpha + nextAlpha) * 0.5;
+								for (let s = 0; s <= 3; s += 1) {
+									const t = s / 3;
+									const inv = 1 - t;
+									const qx = inv * inv * p0x + 2 * inv * t * cx + t * t * p2x;
+									const qy = inv * inv * p0y + 2 * inv * t * cy + t * t * p2y;
+									const qa = a0 + (a2 - a0) * t;
+									sampled.push({ x: qx, y: qy, alpha: qa });
+								}
+							}
 						}
-						ctx.restore();
+
+						if (sampled.length >= 2) {
+							const leftEdge: Array<{ x: number; y: number }> = [];
+							const rightEdge: Array<{ x: number; y: number }> = [];
+							const coreLeft: Array<{ x: number; y: number }> = [];
+							const coreRight: Array<{ x: number; y: number }> = [];
+
+							for (let i = 0; i < sampled.length; i += 1) {
+								const p = sampled[i]!;
+								const prev = sampled[Math.max(0, i - 1)]!;
+								const next = sampled[Math.min(sampled.length - 1, i + 1)]!;
+								const dx = next.x - prev.x;
+								const dy = next.y - prev.y;
+								const len = Math.hypot(dx, dy) || 1;
+								const nx = -dy / len;
+								const ny = dx / len;
+								const taper = i / (sampled.length - 1);
+								const halfW = Math.max(0.6, 4.2 * p.alpha * (0.25 + 0.75 * taper));
+								const coreW = halfW * 0.36;
+								leftEdge.push({ x: p.x + nx * halfW, y: p.y + ny * halfW });
+								rightEdge.push({ x: p.x - nx * halfW, y: p.y - ny * halfW });
+								coreLeft.push({ x: p.x + nx * coreW, y: p.y + ny * coreW });
+								coreRight.push({ x: p.x - nx * coreW, y: p.y - ny * coreW });
+							}
+
+							ctx.save();
+							// Seamless abutting age-colored trapezoidal quads:
+							// - Zero overlapping round caps (no beads)
+							// - Pure age-driven color (no tail->head gradient flipping / color flicker!)
+							for (let i = 0; i < sampled.length - 1; i += 1) {
+								const pA = sampled[i]!;
+								const pB = sampled[i + 1]!;
+								const segAlpha = Math.max(0, Math.min(1, (pA.alpha + pB.alpha) * 0.5));
+								if (segAlpha <= 0.01) continue;
+								ctx.beginPath();
+								ctx.moveTo(leftEdge[i]!.x, leftEdge[i]!.y);
+								ctx.lineTo(leftEdge[i + 1]!.x, leftEdge[i + 1]!.y);
+								ctx.lineTo(rightEdge[i + 1]!.x, rightEdge[i + 1]!.y);
+								ctx.lineTo(rightEdge[i]!.x, rightEdge[i]!.y);
+								ctx.closePath();
+								ctx.fillStyle = sampleLaserRgba(segAlpha, Math.min(1, segAlpha * 0.95));
+								ctx.fill();
+							}
+
+							// Crisp white inner highlight core
+							const head = sampled[sampled.length - 1]!;
+							ctx.beginPath();
+							ctx.moveTo(coreLeft[0]!.x, coreLeft[0]!.y);
+							for (let i = 1; i < coreLeft.length; i += 1) {
+								ctx.lineTo(coreLeft[i]!.x, coreLeft[i]!.y);
+							}
+							for (let i = coreRight.length - 1; i >= 0; i -= 1) {
+								ctx.lineTo(coreRight[i]!.x, coreRight[i]!.y);
+							}
+							ctx.closePath();
+							ctx.fillStyle = `rgba(255, 255, 255, ${(0.52 * head.alpha).toFixed(3)})`;
+							ctx.fill();
+							ctx.restore();
+						}
 					}
 				}
 
@@ -552,6 +867,8 @@
 		activeMode.value = "none";
 		localLaserDrawing = false;
 		localSpotlightPos = null;
+		pinnedChatPos.value = null;
+		chatDraft.value = "";
 		stopSpray();
 		if (prev === "spotlight") {
 			props.onBroadcast({ kind: "spotlight-clear", pageId: props.pageId });
@@ -590,12 +907,13 @@
 			return;
 		}
 		if (payload.kind === "cursor-chat") {
-			upsertBubble(props.userId, props.userName, payload.text, pos.x, pos.y, payload.ttlMs ?? 3500);
+			const commentId = `comment:${props.userId}:${Date.now()}`;
+			addCommentPin(commentId, props.userId, props.userName, payload.text, pos.x, pos.y, props.pageId);
 			props.onBroadcast({
 				pluginId,
 				kind: "cursor-chat",
+				commentId,
 				text: payload.text,
-				ttlMs: payload.ttlMs ?? 3500,
 				x: pos.x,
 				y: pos.y,
 				pageId: props.pageId,
@@ -607,13 +925,28 @@
 				exitMode();
 				return;
 			}
+			if (
+				payload.mode === "spotlight" &&
+				remoteSpotlight &&
+				remoteSpotlight.expiresAt > Date.now() &&
+				remoteSpotlight.userId !== props.userId
+			) {
+				toast.info(`当前由 ${remoteSpotlight.userName} 正在使用聚光灯讲解`);
+				return;
+			}
 			stopSpray();
+			if (payload.mode === "cursor-chat-input") {
+				// Figma-style comment flow: enter placement mode first so user clicks canvas to pin location
+				pinnedChatPos.value = null;
+				chatDraft.value = "";
+				activeMode.value = "cursor-chat-place";
+				notifyOverlayTool();
+				toast.info("点击画布任意位置放置评论气泡");
+				return;
+			}
 			activeMode.value = payload.mode;
 			notifyOverlayTool();
-			if (payload.mode === "cursor-chat-input") {
-				chatDraft.value = "";
-				void nextTick(() => chatInputRef.value?.focus());
-			} else if (payload.mode === "spotlight") {
+			if (payload.mode === "spotlight") {
 				localSpotlightPos = pos;
 				props.onBroadcast({ pluginId, kind: "spotlight-pos", x: pos.x, y: pos.y, pageId: props.pageId });
 				ensureLoop();
@@ -649,6 +982,8 @@
 				active: true,
 				topic: payload.topic || "圆点投票",
 				maxVotes: payload.maxVotes ?? 3,
+				initiatorId: props.userId,
+				initiatorName: props.userName,
 			};
 			activeMode.value = "dot-vote";
 			notifyDotVoteState();
@@ -683,21 +1018,42 @@
 		if (data.kind === "reaction-burst" && typeof data.emoji === "string") {
 			spawnBurst(x, y, data.emoji, typeof data.count === "number" ? data.count : 8);
 		} else if (data.kind === "cursor-chat" && typeof data.text === "string") {
-			upsertBubble(senderId, senderName, data.text, x, y, typeof data.ttlMs === "number" ? data.ttlMs : 3500);
+			const commentId =
+				typeof data.commentId === "string" && data.commentId
+					? data.commentId
+					: `comment:${senderId}:${x.toFixed(4)}:${y.toFixed(4)}:${data.text.slice(0, 16)}`;
+			addCommentPin(commentId, senderId, senderName, data.text, x, y, props.pageId);
 		} else if (data.kind === "laser-point" && typeof data.strokeId === "string") {
 			appendLaserPoint(data.strokeId, x, y);
 		} else if (data.kind === "spotlight-pos") {
-			remoteSpotlight = { x, y, expiresAt: Date.now() + 2500 };
+			if (senderId !== props.userId && activeMode.value === "spotlight") {
+				// Another user owns the room spotlight — yield local spotlight
+				activeMode.value = "none";
+				localSpotlightPos = null;
+				notifyOverlayTool();
+				toast.info(`当前由 ${senderName} 正在使用聚光灯讲解`);
+			}
+			remoteSpotlight = { userId: senderId, userName: senderName, x, y, expiresAt: Date.now() + 30_000 };
 			ensureLoop();
 		} else if (data.kind === "spotlight-clear") {
-			remoteSpotlight = null;
+			if (!remoteSpotlight || remoteSpotlight.userId === senderId) {
+				remoteSpotlight = null;
+			}
 			ensureLoop();
 		} else if (data.kind === "studio-timer") {
 			if (data.action === "stop") {
 				stopStudioTimer(false);
 			} else if (data.action === "start" && typeof data.durationMs === "number") {
 				const endsAt = typeof data.endsAt === "number" ? data.endsAt : Date.now() + data.durationMs;
-				startTimerLocal(data.durationMs, typeof data.label === "string" ? data.label : "协作倒计时", endsAt);
+				const initiatorId = typeof data.initiatorId === "string" ? data.initiatorId : senderId;
+				const initiatorName = typeof data.initiatorName === "string" ? data.initiatorName : senderName;
+				startTimerLocal(
+					data.durationMs,
+					typeof data.label === "string" ? data.label : "协作倒计时",
+					endsAt,
+					initiatorId,
+					initiatorName
+				);
 			}
 		} else if (data.kind === "dot-vote") {
 			if (data.action === "clear") {
@@ -707,6 +1063,8 @@
 					active: true,
 					topic: typeof data.topic === "string" ? data.topic : "圆点投票",
 					maxVotes: data.maxVotes,
+					initiatorId: typeof data.initiatorId === "string" ? data.initiatorId : senderId,
+					initiatorName: typeof data.initiatorName === "string" ? data.initiatorName : senderName,
 				};
 				notifyDotVoteState();
 			}
@@ -738,11 +1096,20 @@
 				typeof data.topic === "string" &&
 				Array.isArray(data.options)
 			) {
+				const opts = data.options.filter((o): o is string => typeof o === "string").slice(0, 6);
+				const incomingColors = Array.isArray(data.colors)
+					? data.colors.filter((c): c is string => typeof c === "string")
+					: [];
+				const colors = opts.map((_, idx) => incomingColors[idx] ?? POLL_COLOR_SWATCHES[idx % POLL_COLOR_SWATCHES.length]!);
+				pollBarsRevealed.value = false;
 				pollSession.value = {
 					id: data.pollId,
 					topic: data.topic,
-					options: data.options.filter((o): o is string => typeof o === "string").slice(0, 6),
+					options: opts,
+					colors,
 					votes: {},
+					initiatorId: typeof data.initiatorId === "string" ? data.initiatorId : senderId,
+					initiatorName: typeof data.initiatorName === "string" ? data.initiatorName : senderName,
 				};
 			}
 		} else if (data.kind === "poll-vote-cast" && typeof data.pollId === "string" && typeof data.optionIndex === "number") {
@@ -751,6 +1118,9 @@
 					...pollSession.value,
 					votes: { ...pollSession.value.votes, [senderId]: data.optionIndex },
 				};
+				if (senderId === props.userId) {
+					triggerPollBarsReveal();
+				}
 			}
 		}
 	};
@@ -758,6 +1128,14 @@
 	const onOverlayPointerDown = (e: PointerEvent) => {
 		if (props.onDismissMenus?.()) return;
 		const pos = normalizedPos(e.clientX, e.clientY);
+		if (activeMode.value === "cursor-chat-place") {
+			pinnedChatPos.value = pos;
+			chatDraft.value = "";
+			activeMode.value = "cursor-chat-input";
+			notifyOverlayTool();
+			void nextTick(() => chatInputRef.value?.focus());
+			return;
+		}
 		if (activeMode.value === "reaction-brush") {
 			localSprayDown = true;
 			localSprayPos = pos;
@@ -827,38 +1205,40 @@
 		stopSpray();
 	};
 
-	const onChatInput = () => {
-		const pos = normalizedPos(
-			props.cursorX || window.innerWidth / 2,
-			props.cursorY || window.innerHeight / 2
-		);
-		const now = performance.now();
-		if (now - lastBroadcastAt > 120) {
-			lastBroadcastAt = now;
-			props.onBroadcast({ kind: "cursor-chat", text: chatDraft.value, ttlMs: 3500, x: pos.x, y: pos.y, pageId: props.pageId });
-		}
-	};
-
 	const submitChat = () => {
 		const text = chatDraft.value.trim();
-		const pos = normalizedPos(
+		const pos = pinnedChatPos.value ?? normalizedPos(
 			props.cursorX || window.innerWidth / 2,
 			props.cursorY || window.innerHeight / 2
 		);
 		if (text) {
-			upsertBubble(props.userId, props.userName, text, pos.x, pos.y, 3500);
-			props.onBroadcast({ kind: "cursor-chat", text, ttlMs: 3500, x: pos.x, y: pos.y, pageId: props.pageId });
+			const commentId = `comment:${props.userId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
+			addCommentPin(commentId, props.userId, props.userName, text, pos.x, pos.y, props.pageId);
+			props.onBroadcast({
+				kind: "cursor-chat",
+				commentId,
+				text,
+				x: pos.x,
+				y: pos.y,
+				pageId: props.pageId,
+			});
 		}
 		chatDraft.value = "";
+		pinnedChatPos.value = null;
 		activeMode.value = "none";
+		notifyOverlayTool();
 	};
 
 	const onWindowKeyDown = (e: KeyboardEvent) => {
 		if (e.key === "Escape") {
 			if (showTimerSetup.value) { showTimerSetup.value = false; return; }
 			if (showDotVoteSetup.value) { showDotVoteSetup.value = false; return; }
-			if (showPollSetup.value) { showPollSetup.value = false; return; }
-			if (activeMode.value === "cursor-chat-input") {
+			if (showPollSetup.value) { showPollSetup.value = false; activeColorPickerIdx.value = null; return; }
+			if (
+				activeMode.value === "cursor-chat-input" ||
+				activeMode.value === "cursor-chat-place" ||
+				activeMode.value === "spotlight"
+			) {
 				e.preventDefault();
 				exitMode();
 			}
@@ -944,6 +1324,7 @@
 							</span>
 						</div>
 						<button
+							v-if="canStopTimer"
 							type="button"
 							aria-label="停止倒计时"
 							@click="stopStudioTimer(true)"
@@ -974,36 +1355,43 @@
 				<div
 					v-if="dotVoteSession.active"
 					data-testid="dot-vote-plaque"
-					class="pointer-events-auto af-room-island af-room-ribbon-bar rounded-2xl px-3.5 py-2 flex items-center gap-2.5 shadow-lg"
+					class="pointer-events-auto flex flex-col items-center"
 				>
-					<span class="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-						<CircleDot class="w-3.5 h-3.5" />
-					</span>
-					<div class="flex flex-col">
-						<span class="text-xs font-extrabold text-slate-800 leading-tight">{{ dotVoteSession.topic }}</span>
-						<span class="text-[10px] font-semibold text-slate-400 tabular-nums">
-							剩余 {{ remainingVotes }} / {{ dotVoteSession.maxVotes }} 票 · 共 {{ visibleVoteDots.length }} 枚贴点
-						</span>
+					<div class="flex items-center justify-between w-36 px-4">
+						<span class="w-px h-3 bg-slate-300/90"></span>
+						<span class="w-px h-3 bg-slate-300/90"></span>
 					</div>
-					<button
-						type="button"
-						@click="toggleDotVoteBrush"
-						class="rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer"
-						:class="activeMode === 'dot-vote' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'"
-					>
-						{{ activeMode === "dot-vote" ? "正在贴点…" : "开始贴点" }}
-					</button>
-					<button
-						type="button"
-						@click="clearAllVotes(true)"
-						class="rounded-xl bg-rose-50 hover:bg-rose-100 px-2 py-1 text-[11px] font-bold text-rose-600 transition-colors cursor-pointer"
-					>
-						结束
-					</button>
+					<div class="af-room-island af-room-ribbon-bar rounded-2xl px-3.5 py-2 flex items-center gap-2.5 shadow-lg">
+						<span class="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+							<CircleDot class="w-3.5 h-3.5" />
+						</span>
+						<div class="flex flex-col">
+							<span class="text-xs font-extrabold text-slate-800 leading-tight">{{ dotVoteSession.topic }}</span>
+							<span class="text-[10px] font-semibold text-slate-400 tabular-nums">
+								剩余 {{ remainingVotes }} / {{ dotVoteSession.maxVotes }} 票 · 共 {{ visibleVoteDots.length }} 枚贴点
+							</span>
+						</div>
+						<button
+							type="button"
+							@click="toggleDotVoteBrush"
+							class="rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer"
+							:class="activeMode === 'dot-vote' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'"
+						>
+							{{ activeMode === "dot-vote" ? "正在贴点…" : "开始贴点" }}
+						</button>
+						<button
+							v-if="canStopDotVote"
+							type="button"
+							@click="clearAllVotes(true)"
+							class="rounded-xl bg-rose-50 hover:bg-rose-100 px-2 py-1 text-[11px] font-bold text-rose-600 transition-colors cursor-pointer"
+						>
+							结束
+						</button>
+					</div>
 				</div>
 			</transition>
 
-			<!-- Top Option Poll Card (Blind Until Voted!) -->
+			<!-- Top Option Poll Card (Hanging Cords + Blind Until Voted + Custom Animated Bars) -->
 			<transition
 				enter-active-class="transition duration-250 ease-out"
 				enter-from-class="opacity-0 -translate-y-4 scale-95"
@@ -1015,110 +1403,156 @@
 				<div
 					v-if="pollSession"
 					data-testid="option-poll-card"
-					class="pointer-events-auto af-room-popover af-room-ribbon-bar w-80 max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 pt-4 shadow-xl"
+					class="pointer-events-auto flex flex-col items-center"
 				>
-					<div class="mb-2.5 flex items-start justify-between gap-2">
-						<div class="flex items-center gap-2 min-w-0">
-							<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-								<BarChart3 class="w-4 h-4" />
-							</span>
-							<div class="min-w-0">
-								<div class="text-xs font-extrabold text-slate-800 truncate">{{ pollSession.topic }}</div>
-								<div class="text-[10px] text-slate-400">
-									{{ hasVotedPoll ? `已投 · 共 ${pollTotalVotes} 人参与` : "点击选项投票后揭晓实时比例" }}
+					<div class="flex items-center justify-between w-44 px-5">
+						<span class="w-px h-3 bg-slate-300/90"></span>
+						<span class="w-px h-3 bg-slate-300/90"></span>
+					</div>
+					<div class="af-room-popover af-room-ribbon-bar w-84 max-w-[calc(100vw-2rem)] rounded-2xl p-3.5 pt-4 shadow-xl">
+						<div class="mb-2.5 flex items-start justify-between gap-2">
+							<div class="flex items-center gap-2 min-w-0">
+								<span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+									<BarChart3 class="w-4 h-4" />
+								</span>
+								<div class="min-w-0">
+									<div class="text-xs font-extrabold text-slate-800 truncate">{{ pollSession.topic }}</div>
+									<div class="text-[10px] text-slate-400">
+										{{ hasVotedPoll ? `已投 · 共 ${pollTotalVotes} 人参与` : "点击选项投票后揭晓实时比例" }}
+									</div>
 								</div>
 							</div>
+							<button
+								v-if="canStopPoll"
+								type="button"
+								aria-label="结束选项投票"
+								@click="closePoll(true)"
+								class="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+							>
+								<X class="w-3.5 h-3.5" />
+							</button>
 						</div>
-						<button
-							type="button"
-							aria-label="结束选项投票"
-							@click="closePoll(true)"
-							class="inline-flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
-						>
-							<X class="w-3.5 h-3.5" />
-						</button>
-					</div>
-					<div class="flex flex-col gap-1.5">
-						<button
-							v-for="opt in pollOptionStats"
-							:key="opt.index"
-							type="button"
-							:disabled="hasVotedPoll"
-							@click="castPollVote(opt.index)"
-							class="relative overflow-hidden rounded-xl border px-3 py-2 text-left transition-all"
-							:class="[
-								hasVotedPoll ? 'cursor-default' : 'cursor-pointer hover:border-indigo-300 hover:bg-slate-50 active:scale-[0.99]',
-								myPollChoice === opt.index
-									? POLL_PALETTE[opt.index % POLL_PALETTE.length]!.border + ' bg-white shadow-xs'
-									: 'border-slate-200/80 bg-white/95',
-							]"
-						>
-							<!-- Distinct vibrant progress bar per option ONLY revealed after user votes (and locked!) -->
-							<div
-								v-if="hasVotedPoll"
-								class="absolute inset-y-0 left-0 transition-all duration-500"
-								:class="POLL_PALETTE[opt.index % POLL_PALETTE.length]!.bar"
-								:style="{ width: `${opt.pct}%` }"
-							></div>
-							<div class="relative flex items-center justify-between gap-2 text-xs">
-								<span class="flex items-center gap-2 font-semibold text-slate-700 min-w-0">
-									<span
-										class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[10px] font-extrabold"
-										:class="POLL_PALETTE[opt.index % POLL_PALETTE.length]!.badge"
-									>
-										<Check v-if="myPollChoice === opt.index" class="w-3 h-3" />
-										<span v-else>{{ String.fromCharCode(65 + opt.index) }}</span>
-									</span>
-									<span class="truncate">{{ opt.label }}</span>
-								</span>
-								<span
+						<div class="flex flex-col gap-2">
+							<button
+								v-for="opt in pollOptionStats"
+								:key="opt.index"
+								type="button"
+								:disabled="hasVotedPoll"
+								@click="castPollVote(opt.index)"
+								class="relative overflow-hidden rounded-xl border px-3 py-2 text-left transition-all"
+								:class="hasVotedPoll ? 'cursor-default bg-white/95' : 'cursor-pointer hover:bg-slate-50 active:scale-[0.99] border-slate-200/80 bg-white/95'"
+								:style="
+									hasVotedPoll
+										? {
+												borderColor: myPollChoice === opt.index ? opt.color : hexToRgba(opt.color, 0.35),
+												backgroundColor: hexToRgba(opt.color, 0.04),
+											}
+										: undefined
+								"
+							>
+								<!-- Animated custom-color progress bar from 0% -> pct% for ALL options after voting -->
+								<div
 									v-if="hasVotedPoll"
-									class="shrink-0 font-mono text-[11px] font-extrabold tabular-nums"
-									:class="POLL_PALETTE[opt.index % POLL_PALETTE.length]!.text"
-								>
-									{{ opt.pct }}% <span class="text-[10px] font-semibold opacity-75">({{ opt.count }})</span>
-								</span>
-							</div>
-						</button>
+									class="absolute inset-y-0 left-0 rounded-r-lg transition-[width] duration-600 ease-[cubic-bezier(0.22,1,0.36,1)]"
+									:style="{
+										width: pollBarsRevealed ? `${Math.max(opt.pct, opt.count === 0 ? 2 : opt.pct)}%` : '0%',
+										backgroundColor: hexToRgba(opt.color, opt.count === 0 ? 0.14 : 0.22),
+										borderRight: opt.count > 0 ? `2px solid ${hexToRgba(opt.color, 0.65)}` : 'none',
+									}"
+								></div>
+								<div class="relative flex items-center justify-between gap-2 text-xs">
+									<span class="flex items-center gap-2 font-semibold text-slate-700 min-w-0">
+										<span
+											class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[10px] font-extrabold transition-colors"
+											:style="{
+												backgroundColor: myPollChoice === opt.index ? opt.color : hexToRgba(opt.color, 0.16),
+												color: myPollChoice === opt.index ? '#ffffff' : opt.color,
+											}"
+										>
+											<Check v-if="myPollChoice === opt.index" class="w-3 h-3" />
+											<span v-else>{{ String.fromCharCode(65 + opt.index) }}</span>
+										</span>
+										<span class="truncate">{{ opt.label }}</span>
+									</span>
+									<span
+										v-if="hasVotedPoll"
+										class="shrink-0 font-mono text-[11px] font-extrabold tabular-nums"
+										:style="{ color: opt.color }"
+									>
+										{{ opt.pct }}% <span class="text-[10px] font-semibold opacity-75">({{ opt.count }})</span>
+									</span>
+								</div>
+							</button>
+						</div>
+						<p v-if="hasVotedPoll" class="mt-2 text-[10px] text-center text-slate-400">
+							投票已锁定 · 实时统计中
+						</p>
 					</div>
-					<p v-if="hasVotedPoll" class="mt-2 text-[10px] text-center text-slate-400">
-						投票已锁定 · 实时统计中
-					</p>
 				</div>
 			</transition>
 		</div>
 
-		<!-- Floating Cursor Chat Bubbles -->
+		<!-- Figma-Style Pinned Canvas Comment Bubbles (persistent until locally dismissed by each user) -->
 		<div
-			v-for="bubble in chatBubbles"
-			:key="bubble.userId"
-			class="fixed px-3 py-1.5 rounded-2xl rounded-tl-sm bg-slate-900/90 text-white text-xs font-medium shadow-lg backdrop-blur-md max-w-60 wrap-break-word transition-all duration-150"
-			:style="{ left: `${bubble.x * 100}%`, top: `${bubble.y * 100}%`, transform: 'translate(14px, 14px)' }"
+			v-for="bubble in visibleChatBubbles"
+			:key="bubble.id"
+			class="fixed pointer-events-auto group flex items-start gap-2 rounded-2xl rounded-tl-sm bg-white/96 border border-slate-200/90 px-3 py-2 text-slate-800 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.22)] backdrop-blur-md max-w-64 wrap-break-word transition-all duration-150"
+			:style="{ left: `${bubble.x * 100}%`, top: `${bubble.y * 100}%`, transform: 'translate(6px, 6px)' }"
 		>
-			<div class="text-[10px] font-bold text-indigo-300 mb-0.5">{{ bubble.userName }}</div>
-			<div>{{ bubble.text }}</div>
+			<span
+				class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold text-white shadow-xs"
+				:style="{ backgroundColor: pickVoteColor(bubble.userId) }"
+			>
+				{{ (bubble.userName || "评").slice(0, 1).toUpperCase() }}
+			</span>
+			<div class="min-w-0 flex-1">
+				<div class="text-[10px] font-bold text-slate-500 leading-tight mb-0.5">{{ bubble.userName }}</div>
+				<div class="text-xs font-medium text-slate-800 leading-snug">{{ bubble.text }}</div>
+			</div>
+			<button
+				type="button"
+				@click.stop="dismissCommentLocal(bubble.id)"
+				aria-label="在我的画布隐藏此评论"
+				title="在我的画布隐藏此评论"
+				class="h-5 w-5 shrink-0 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+			>
+				<X class="w-3 h-3" />
+			</button>
 		</div>
 
-		<!-- Live Inline Cursor Chat Input -->
+		<!-- Pinned Comment Composer (mouse moves freely once pinned; switching tools discards empty draft) -->
 		<div
-			v-if="activeMode === 'cursor-chat-input'"
-			class="fixed pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-2xl rounded-tl-sm bg-white/95 border border-indigo-200 shadow-xl backdrop-blur-md"
+			v-if="activeMode === 'cursor-chat-input' && pinnedChatPos"
+			class="fixed pointer-events-auto flex items-center gap-1.5 px-3 py-2 rounded-2xl rounded-tl-sm bg-white/98 border border-indigo-300 shadow-xl backdrop-blur-md"
 			:style="chatInputStyle"
 		>
+			<span
+				class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold text-white"
+				:style="{ backgroundColor: pickVoteColor(props.userId) }"
+			>
+				{{ (props.userName || "我").slice(0, 1).toUpperCase() }}
+			</span>
 			<input
 				ref="chatInputRef"
 				v-model="chatDraft"
-				maxlength="120"
-				placeholder="说点什么… (Enter 发送)"
+				maxlength="160"
+				placeholder="输入评论内容… (Enter 发布)"
 				class="w-48 bg-transparent text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400"
-				@input="onChatInput"
 				@keydown.enter.prevent="submitChat"
 				@keydown.esc.prevent="exitMode"
 			/>
 			<button
 				type="button"
+				@click="submitChat"
+				:disabled="!chatDraft.trim()"
+				class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-[11px] font-bold text-white transition-colors cursor-pointer disabled:opacity-40"
+			>
+				发布
+			</button>
+			<button
+				type="button"
 				@click="exitMode"
-				aria-label="关闭光标对话"
+				aria-label="取消评论"
 				class="w-5 h-5 rounded-full hover:bg-slate-100 text-slate-400 flex items-center justify-center cursor-pointer"
 			>
 				<X class="w-3.5 h-3.5" />
@@ -1254,64 +1688,118 @@
 			</div>
 		</div>
 
-		<!-- 3. Option Poll Setup Modal -->
+		<!-- 3. Redesigned Option Poll Setup Modal with Per-Option Custom Color Pickers -->
 		<div
 			v-if="showPollSetup"
 			class="fixed inset-0 z-95 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
-			@click.self="showPollSetup = false"
+			@click.self="showPollSetup = false; activeColorPickerIdx = null"
 		>
-			<div class="af-room-popover af-room-ribbon-bar w-full max-w-sm rounded-3xl p-5 pt-5.5 flex flex-col gap-3.5">
-				<div class="flex items-center justify-between">
-					<div class="flex items-center gap-2.5">
-						<span class="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-							<BarChart3 class="w-4 h-4" />
+			<div class="af-room-popover af-room-ribbon-bar w-full max-w-md rounded-3xl p-5 pt-5.5 flex flex-col gap-4 shadow-2xl">
+				<div class="flex items-center justify-between gap-3">
+					<div class="flex items-center gap-3">
+						<span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-sm">
+							<BarChart3 class="w-5 h-5" />
 						</span>
-						<h3 class="text-sm font-extrabold text-slate-800">发起选项投票</h3>
+						<div>
+							<h3 class="text-base font-extrabold tracking-tight text-slate-900">发起选项投票</h3>
+							<p class="text-[11px] text-slate-400">盲投锁定 · 为每个选项自定义专属进度条色彩</p>
+						</div>
 					</div>
-					<button type="button" @click="showPollSetup = false" class="h-7 w-7 rounded-xl text-slate-400 hover:bg-slate-100 flex items-center justify-center cursor-pointer">
+					<button
+						type="button"
+						@click="showPollSetup = false; activeColorPickerIdx = null"
+						class="h-8 w-8 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+					>
 						<X class="w-4 h-4" />
 					</button>
 				</div>
-				<div>
-					<label class="block text-xs font-bold text-slate-600 mb-1.5">投票主题</label>
+
+				<div class="rounded-2xl bg-slate-50/85 border border-slate-200/70 p-3">
+					<label class="block text-[11px] font-bold text-slate-500 mb-1.5">投票主题</label>
 					<input
 						v-model="pollSetupTopic"
 						maxlength="64"
 						placeholder="例如：下周分享会选哪个主题？"
-						class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-400"
+						class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10 transition-all"
 					/>
 				</div>
-				<div class="flex flex-col gap-1.5">
-					<div class="flex items-center justify-between">
-						<label class="text-xs font-bold text-slate-600">候选选项（2–6 个）</label>
+
+				<div class="flex flex-col gap-2">
+					<div class="flex items-center justify-between px-0.5">
+						<span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+							<Palette class="w-3.5 h-3.5 text-indigo-500" />
+							候选选项与专属配色（{{ pollSetupOptions.length }}/6）
+						</span>
 						<button
 							v-if="pollSetupOptions.length < 6"
 							type="button"
 							@click="addPollOption"
-							class="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+							class="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-600 hover:bg-indigo-100 transition-colors cursor-pointer"
 						>
 							<Plus class="w-3 h-3" /> 添加选项
 						</button>
 					</div>
-					<div v-for="(_, idx) in pollSetupOptions" :key="idx" class="flex items-center gap-1.5">
-						<input
-							v-model="pollSetupOptions[idx]"
-							maxlength="40"
-							:placeholder="`选项 ${idx + 1}`"
-							class="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-indigo-400"
-						/>
-						<button
-							v-if="pollSetupOptions.length > 2"
-							type="button"
-							@click="removePollOption(idx)"
-							class="h-7 w-7 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center cursor-pointer"
+
+					<div class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-0.5">
+						<div
+							v-for="(opt, idx) in pollSetupOptions"
+							:key="idx"
+							class="rounded-2xl border bg-white/95 p-2 transition-all"
+							:style="{ borderColor: hexToRgba(opt.color, 0.35) }"
 						>
-							<Trash2 class="w-3.5 h-3.5" />
-						</button>
+							<div class="flex items-center gap-2">
+								<button
+									type="button"
+									:title="'选择选项 ' + String.fromCharCode(65 + idx) + ' 颜色'"
+									@click="activeColorPickerIdx = activeColorPickerIdx === idx ? null : idx"
+									class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-extrabold text-white shadow-xs transition-transform hover:scale-105 cursor-pointer"
+									:style="{ backgroundColor: opt.color }"
+								>
+									{{ String.fromCharCode(65 + idx) }}
+								</button>
+								<input
+									v-model="opt.label"
+									maxlength="40"
+									:placeholder="`选项 ${String.fromCharCode(65 + idx)}`"
+									class="flex-1 bg-transparent px-1 py-1 text-xs font-semibold text-slate-800 outline-none placeholder:text-slate-400"
+								/>
+								<button
+									type="button"
+									@click="activeColorPickerIdx = activeColorPickerIdx === idx ? null : idx"
+									class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-white shadow-xs ring-1 ring-slate-200 transition-transform hover:scale-110 cursor-pointer"
+									:style="{ backgroundColor: opt.color }"
+									aria-label="切换选项颜色"
+								></button>
+								<button
+									v-if="pollSetupOptions.length > 2"
+									type="button"
+									@click="removePollOption(idx)"
+									class="h-7 w-7 shrink-0 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
+								>
+									<Trash2 class="w-3.5 h-3.5" />
+								</button>
+							</div>
+							<!-- Inline color swatch picker -->
+							<div v-if="activeColorPickerIdx === idx" class="mt-2 pt-2 border-t border-slate-100 flex items-center gap-1.5 px-1">
+								<span class="text-[10px] font-semibold text-slate-400 mr-1">配色</span>
+								<button
+									v-for="swatch in POLL_COLOR_SWATCHES"
+									:key="swatch"
+									type="button"
+									@click="setPollOptionColor(idx, swatch)"
+									class="h-5 w-5 rounded-full transition-transform hover:scale-115 cursor-pointer flex items-center justify-center"
+									:style="{ backgroundColor: swatch }"
+									:class="opt.color === swatch ? 'ring-2 ring-offset-1 ring-slate-700 scale-110' : ''"
+								>
+									<Check v-if="opt.color === swatch" class="w-3 h-3 text-white" />
+								</button>
+							</div>
+						</div>
 					</div>
 				</div>
-				<button type="button" @click="confirmStartPoll" class="af-room-primary-btn w-full rounded-2xl py-2.5 text-xs font-bold cursor-pointer">
-					发起顶部投票（投后揭晓比例）
+
+				<button type="button" @click="confirmStartPoll" class="af-room-primary-btn w-full rounded-2xl py-3 text-xs font-bold shadow-md cursor-pointer">
+					悬挂顶部投票（投后锁定并揭晓比例）
 				</button>
 			</div>
 		</div>

@@ -146,11 +146,17 @@ are the reference implementations:
 | `note-template` | system | `scene.write` + `ui.preview`, `sticky.create` + `text.create` in one bundle: a native note and caption, `Alt+Shift+5` |
 | `shared-counter` | system | `storage.shared` + `ui.preview`, revision CAS |
 | `scene-export` | user | `scene.read` + `ui.download` + `ui.preview`: reads the bounded snapshot, hands inert text to the host and triggers a JSON download, `Alt+Shift+4` |
-| `cursor-reactions` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: live cursor chat bubbles (`/`) and continuous emoji reaction spray brush |
-| `laser-pointer` | system | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: 1.4s rainbow laser trail and clean spotlight ring |
-| `studio-timer` | system | `realtime.ephemeral` + `toolbarItems`: customizable hanging countdown plaque and dynamic dot-voting tool |
+| `cursor-reactions` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: continuous emoji reaction spray brush |
+| `cursor-chat` | user | `realtime.ephemeral` + `toolbarItems`: Figma-style pinned canvas comment bubbles (`/`) |
+| `laser-pointer` | system | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: 1.4s rainbow laser trail |
+| `spotlight` | system | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: room-exclusive spotlight ring |
+| `studio-timer` | system | `realtime.ephemeral` + `toolbarItems`: customizable hanging countdown plaque |
+| `dot-voting` | system | `realtime.ephemeral` + `toolbarItems`: customizable canvas dot-voting tool |
 | `poll-voting` | system | `realtime.ephemeral` + `toolbarItems`: top-bar blind-until-voted multi-option room poll |
 | `studio-export` | user | `ui.download` + `toolbarItems` (`header-menu`): interactive Export Studio modal with live preview, crop region, and multi-page ZIP |
+| `board-templates` | system | `scene.write` + `ui.preview` + `toolbarItems`: one-click SWOT, Kanban, KPT, and Architecture native template boards |
+| `blueprint-guides` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: Rule-of-Thirds / Golden Ratio grids, draggable H/V guides, and redline distance ruler |
+| `snapshot-compare` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: capture before-snapshot and drag a live Before/After compare curtain |
 
 Guidelines that follow from the validator and broker:
 

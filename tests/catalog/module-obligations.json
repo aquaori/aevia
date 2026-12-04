@@ -66,6 +66,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/components/RoomDesignGuidesOverlay.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomDesignGuidesOverlay.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/components/RoomEphemeralOverlay.vue",
       "kind": "frontend",
       "path": "apps/frontend/src/components/RoomEphemeralOverlay.vue",
@@ -268,6 +282,12 @@
           "level": "module"
         }
       ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/components/RoomWelcomeTheater.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomWelcomeTheater.vue",
+      "state": "uncovered"
     },
     {
       "id": "frontend:apps/frontend/src/config/endpoints.ts",
@@ -1494,6 +1514,12 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/utils/welcomeTheaterScene.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/utils/welcomeTheaterScene.ts",
+      "state": "uncovered"
+    },
+    {
       "id": "frontend:apps/frontend/src/views/HomeView.vue",
       "kind": "frontend",
       "path": "apps/frontend/src/views/HomeView.vue",
@@ -2378,6 +2404,21 @@
           "kind": "go",
           "package": "./internal/room",
           "file": "apps/backend/internal/room/delta_buffer_test.go",
+          "level": "unit"
+        }
+      ]
+    },
+    {
+      "id": "go:apps/backend/internal/room/ephemeral.go",
+      "kind": "go",
+      "path": "apps/backend/internal/room/ephemeral.go",
+      "state": "covered",
+      "owner": "apps/backend/internal/room/ephemeral_test.go",
+      "evidence": [
+        {
+          "kind": "go",
+          "package": "./internal/room",
+          "file": "apps/backend/internal/room/ephemeral_test.go",
           "level": "unit"
         }
       ]

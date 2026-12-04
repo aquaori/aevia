@@ -86,6 +86,7 @@ type Actor struct {
 	pressureLastSent     time.Time
 	pressureLastChecked  time.Time
 	pressureLastMetrics  MetricsSnapshot
+	ephemeral            ephemeralState
 }
 
 // NewActor loads room state and starts the actor loop. release is invoked once,
@@ -624,6 +625,7 @@ func (a *Actor) handleJoin(msg joinMessage) {
 	a.broadcastExcept(client.ID, Envelope{Type: "online-count-change", Data: map[string]any{
 		"onlineCount": len(a.state.Clients), "userId": client.UserID, "userName": client.UserName, "type": "join",
 	}}, nil)
+	a.sendEphemeralSnapshot(client)
 }
 
 func decideResume(buffer *DeltaBuffer, last, head uint64) (string, []DeltaEvent) {
@@ -652,6 +654,7 @@ func (a *Actor) handleLeave(msg leaveMessage) {
 		return
 	}
 	delete(a.state.Clients, msg.ClientID)
+	a.releaseClientEphemeral(client)
 	a.broadcastExcept(msg.ClientID, Envelope{Type: "online-count-change", Data: map[string]any{
 		"onlineCount": len(a.state.Clients), "userId": client.UserID, "userName": client.UserName, "type": "leave",
 	}}, nil)

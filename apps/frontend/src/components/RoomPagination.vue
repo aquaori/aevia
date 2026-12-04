@@ -35,7 +35,7 @@
 					? 'af-room-tool-active'
 					: 'text-slate-700 hover:bg-indigo-50/70 hover:text-indigo-600'
 			"
-			title="打开画板胶片墙"
+			title="页面概览"
 		>
 			<Layers class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
 			<span>{{ props.currentPageId + 1 }}</span>

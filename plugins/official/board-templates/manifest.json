@@ -1,0 +1,72 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.board-templates",
+  "name": "灵感模板铺板",
+  "version": "1.0.0",
+  "scope": "system",
+  "main": "main.js",
+  "permissions": [
+    "scene.write",
+    "ui.preview"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "swot",
+        "label": "SWOT 四象限分析"
+      },
+      {
+        "id": "kanban",
+        "label": "敏捷看板泳道"
+      },
+      {
+        "id": "kpt",
+        "label": "KPT 团队复盘"
+      },
+      {
+        "id": "architecture",
+        "label": "产品架构分层图"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "board-templates-menu",
+        "label": "思维模板",
+        "description": "一键铺设 SWOT、看板、KPT 与架构分层框架",
+        "placement": "more",
+        "kind": "popover",
+        "icon": "sparkles",
+        "title": "灵感模板一键铺板",
+        "layout": "list",
+        "items": [
+          {
+            "command": "swot",
+            "label": "SWOT 四象限",
+            "description": "优势 / 劣势 / 机会 / 威胁（单次 Ctrl+Z 可撤销）",
+            "icon": "🧭",
+            "tone": "accent"
+          },
+          {
+            "command": "kanban",
+            "label": "敏捷看板泳道",
+            "description": "To Do · Doing · Done 三列协作泳道",
+            "icon": "📋"
+          },
+          {
+            "command": "kpt",
+            "label": "KPT 复盘框架",
+            "description": "Keep · Problem · Try 团队迭代复盘",
+            "icon": "🔁"
+          },
+          {
+            "command": "architecture",
+            "label": "产品架构分层",
+            "description": "展示层 · 业务层 · 引擎层 · 存储层四层蓝图",
+            "icon": "🏛"
+          }
+        ]
+      }
+    ]
+  }
+}

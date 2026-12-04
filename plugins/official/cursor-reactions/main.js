@@ -1,7 +1,3 @@
-apg.registerCommand("chat", () => {
-  apg.broadcastEphemeral({ kind: "overlay-mode", mode: "cursor-chat-input" });
-});
-
 apg.registerCommand("burst-celebrate", () => {
   apg.broadcastEphemeral({ kind: "reaction-brush", emoji: "🎉" });
 });

@@ -134,6 +134,7 @@
 			.filter(tool => tool.base === "eraser" || tool.base === "object-eraser")
 			.map(tool => ({
 				...tool,
+				contribution: tool,
 				displayLabel: tool.base === "object-eraser" ? "整体擦除" : "局部擦除",
 			}))
 	);
@@ -548,7 +549,7 @@
 										:key="tool.pluginId + tool.id"
 										:data-apg-tool="tool.pluginId + ':' + tool.id"
 										type="button"
-										@click="props.activateApgTool?.(tool)"
+										@click="props.activateApgTool?.(tool.contribution)"
 										class="rounded-xl px-2 py-2 text-xs font-semibold transition-all cursor-pointer"
 										:class="props.currentTool === tool.base ? 'af-room-tool-active' : 'bg-slate-50/90 text-slate-500 hover:bg-slate-100/80 hover:text-slate-700'"
 									>{{ tool.displayLabel }}</button>

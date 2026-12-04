@@ -130,6 +130,7 @@ interface RoomCollabTransportOptions {
 	onApgEphemeral?: (payload: unknown) => void;
 	onSessionExpired?: () => void;
 	onInitialSceneReady?: () => void;
+	isTransitionCurtainVisible?: () => boolean;
 	recoverRenderer?: () => Promise<boolean>;
 }
 
@@ -588,7 +589,9 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 				clearReconnectState();
 			} else {
 				clearReconnectState();
-				toast.success("已加入房间");
+				if (!options.isTransitionCurtainVisible?.()) {
+					toast.success("已加入房间");
+				}
 			}
 			scheduleSessionRenewal();
 		},
@@ -1042,7 +1045,10 @@ export const createRoomCollabTransport = (options: RoomCollabTransportOptions) =
 							if (typeof id === "string" && pendingSceneOperations.delete(id)) void queuePendingStore(async () => { if (pendingStore) await pendingStore.delete(id); });
 							if (msg.type === "op-rejected" && typeof id === "string") initLocalCommands = initLocalCommands.filter((command) => command.id !== id);
 						}
-						if (msg.type === "delta-replay-complete") retryPendingSceneOperations();
+						if (msg.type === "delta-replay-complete") {
+							options.onInitialSceneReady?.();
+							retryPendingSceneOperations();
+						}
 						if (enableDeltaReplay && (msg.type === "push-cmd" || msg.type === "ack.accepted" || msg.type === "ack.committed" || msg.type === "cmd-page-add" || msg.type === "delete-cmd" || msg.type === "undo-cmd" || msg.type === "redo-cmd")) updateLastRoomSeq(msg.data);
 						return;
 					}

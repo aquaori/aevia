@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "apiVersion": 1,
   "id": "aevia.cursor-reactions",
-  "name": "光标气泡与表情礼花",
+  "name": "表情礼花",
   "version": "1.0.0",
   "scope": "user",
   "main": "main.js",
@@ -12,11 +12,6 @@
   ],
   "contributes": {
     "commands": [
-      {
-        "id": "chat",
-        "label": "光标气泡",
-        "shortcut": "Alt+Shift+6"
-      },
       {
         "id": "burst-celebrate",
         "label": "喷射庆祝礼花 🎉",
@@ -34,15 +29,6 @@
       }
     ],
     "toolbarItems": [
-      {
-        "id": "cursor-chat-tool",
-        "label": "光标气泡",
-        "description": "在光标旁发送即时对话泡（快捷键 /）",
-        "placement": "more",
-        "kind": "command",
-        "icon": "💬",
-        "command": "chat"
-      },
       {
         "id": "reactions-tray",
         "label": "表情礼花",

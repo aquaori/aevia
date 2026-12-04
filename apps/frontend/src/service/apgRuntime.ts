@@ -12,7 +12,9 @@ export type ApgEphemeralPayload =
   | { kind: "overlay-mode"; mode: "none" | "laser" | "spotlight" | "cursor-chat-input" }
   | { kind: "studio-timer"; action: "setup" | "start" | "stop"; durationMs?: number; label?: string }
   | { kind: "dot-vote"; action: "setup" | "start" | "clear"; maxVotes?: number; topic?: string }
-  | { kind: "poll-vote"; action: "setup" | "clear" };
+  | { kind: "poll-vote"; action: "setup" | "clear" }
+  | { kind: "blueprint-guides"; action: "toggle-grid" | "toggle-ruler" | "add-h" | "add-v" | "clear"; grid?: "thirds" | "golden" }
+  | { kind: "snapshot-compare"; action: "capture" | "toggle" | "clear" };
 type Effect =
   | { kind: "ui.preview"; value: string }
   | { kind: "ui.download"; value: ApgDownloadFile }
@@ -77,6 +79,16 @@ function parseApgEphemeral(value: unknown): ApgEphemeralPayload {
   if (record.kind === "poll-vote") {
     if (record.action !== "setup" && record.action !== "clear") throw new Error("APG invalid poll action");
     return { kind: "poll-vote", action: record.action };
+  }
+  if (record.kind === "blueprint-guides") {
+    const allowed = new Set(["toggle-grid", "toggle-ruler", "add-h", "add-v", "clear"]);
+    if (typeof record.action !== "string" || !allowed.has(record.action)) throw new Error("APG invalid blueprint-guides action");
+    const grid = record.grid === "golden" ? "golden" : record.grid === "thirds" ? "thirds" : undefined;
+    return { kind: "blueprint-guides", action: record.action as "toggle-grid" | "toggle-ruler" | "add-h" | "add-v" | "clear", grid };
+  }
+  if (record.kind === "snapshot-compare") {
+    if (record.action !== "capture" && record.action !== "toggle" && record.action !== "clear") throw new Error("APG invalid snapshot-compare action");
+    return { kind: "snapshot-compare", action: record.action };
   }
   throw new Error("APG unsupported ephemeral kind");
 }

@@ -36,8 +36,10 @@ func (a *Actor) handleClientEvent(msg clientEventMessage) {
 		a.handleBatchUpdate(client, msg)
 	case "cmd-page-add":
 		a.handlePageAdd(client, msg)
-	case "mouseMove", "mouseLeave", "box-selection", "apg-ephemeral":
+	case "mouseMove", "mouseLeave", "box-selection":
 		a.broadcastExcept(msg.ClientID, Envelope{Type: msg.Type, Data: withTrustedIdentity(client, msg.Data)}, nil)
+	case "apg-ephemeral":
+		a.handleApgEphemeral(client, msg.Data)
 	case "get-member-list":
 		sendOutbound(client.Send, Outbound{JSON: Envelope{Type: "get-member-list", Data: map[string]any{"memberList": a.state.OnlineMembers()}}})
 	case "load-page-history":

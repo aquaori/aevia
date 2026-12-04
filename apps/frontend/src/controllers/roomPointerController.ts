@@ -694,7 +694,34 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		});
 	};
 
+	let lastEraseFlushAt = 0;
+	let eraseFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const scheduleEraserFlush = () => {
+		const now = performance.now();
+		const elapsed = now - lastEraseFlushAt;
+		if (elapsed >= 32) {
+			lastEraseFlushAt = now;
+			if (eraseFlushTimer) {
+				clearTimeout(eraseFlushTimer);
+				eraseFlushTimer = null;
+			}
+			void flushEraserTargets();
+			return;
+		}
+		if (eraseFlushTimer) return;
+		eraseFlushTimer = setTimeout(() => {
+			eraseFlushTimer = null;
+			lastEraseFlushAt = performance.now();
+			void flushEraserTargets();
+		}, 32 - elapsed);
+	};
+
 	const flushEraserTargets = () => {
+		if (eraseFlushTimer) {
+			clearTimeout(eraseFlushTimer);
+			eraseFlushTimer = null;
+		}
 		eraseFlushRequested = true;
 		if (eraseFlushPromise) return eraseFlushPromise;
 		eraseFlushPromise = (async () => {
@@ -935,6 +962,8 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		if (
 			!options.currentDrawingId.value ||
 			options.currentTool.value === "cursor" ||
+			builtinToolRegistry.get(options.currentTool.value)?.inputMode !== "freehand" ||
+			productGestureStart !== null ||
 			!canvasRef.value
 		) {
 			return;
@@ -1253,6 +1282,9 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 			const coordinates = options.interactionController.getCoordinates(canvasRef.value, e);
 			const normalized = options.interactionController.normalizeCoordinates(canvasRef.value, coordinates);
 			(e.target as HTMLElement).setPointerCapture(e.pointerId);
+			clearPendingCommandUpdateTimer();
+			pendingStrokeSamples = [];
+			options.pointerHotState.pendingPoints = [];
 			options.isDrawing.value = true;
 			options.activePointerId.value = e.pointerId;
 			options.currentDrawingId.value = uuidv4();
@@ -1379,15 +1411,16 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		if (toolDefinition?.inputMode === "eraser") {
 			const normalized = options.interactionController.normalizeCoordinates(canvasRef.value!, { x, y });
 			const previous = options.pointerHotState.currentPathPoints[options.pointerHotState.currentPathPoints.length - 1];
-			if (!previous || Math.hypot(normalized.x - previous.x, normalized.y - previous.y) > 0.0005) {
+			if (!previous || Math.hypot(normalized.x - previous.x, normalized.y - previous.y) > 0.003) {
 				options.pointerHotState.currentPathPoints.push({ ...normalized, p: 1, lamport: 0 });
+				const recentPoints = options.pointerHotState.currentPathPoints.slice(-16);
 				options.productPreview.value = {
 					tool: options.currentTool.value,
 					start: options.productPreview.value?.start ?? normalized,
 					end: normalized,
-					points: options.pointerHotState.currentPathPoints.map((point) => ({ x: point.x, y: point.y })),
+					points: recentPoints.map((point) => ({ x: point.x, y: point.y })),
 				};
-				void flushEraserTargets();
+				scheduleEraserFlush();
 			}
 			return;
 		}

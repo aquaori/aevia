@@ -53,23 +53,29 @@ describe("APG realtime.ephemeral & official interactive plugins", () => {
 
 	it("runs official cursor-reactions and laser-pointer plugins inside real QuickJS sandbox", async () => {
 		const cursorPlugin = loadOfficialPlugin("cursor-reactions");
+		const chatPlugin = loadOfficialPlugin("cursor-chat");
 		const laserPlugin = loadOfficialPlugin("laser-pointer");
+		const spotlightPlugin = loadOfficialPlugin("spotlight");
 
-		// Execute user-scope cursor-reactions directly through QuickJS sandbox + authorizeApgEffects
+		// Execute user-scope cursor-reactions & cursor-chat directly through QuickJS sandbox + authorizeApgEffects
 		const cursorSandbox = await createApgSandbox(cursorPlugin.program!);
 		expect(cursorSandbox.invoke({ phase: "activate" })).toBe("[]");
 		const burstOut = cursorSandbox.invoke({ phase: "command", command: "burst-celebrate", input: {} });
-		const chatOut = cursorSandbox.invoke({ phase: "command", command: "chat", input: {} });
 		cursorSandbox.dispose();
+
+		const chatSandbox = await createApgSandbox(chatPlugin.program!);
+		expect(chatSandbox.invoke({ phase: "activate" })).toBe("[]");
+		const chatOut = chatSandbox.invoke({ phase: "command", command: "chat", input: {} });
+		chatSandbox.dispose();
 
 		expect(authorizeApgEffects(cursorPlugin, burstOut, false)).toEqual([
 			{ kind: "realtime.ephemeral", value: { kind: "reaction-brush", emoji: "🎉" } },
 		]);
-		expect(authorizeApgEffects(cursorPlugin, chatOut, false)).toEqual([
+		expect(authorizeApgEffects(chatPlugin, chatOut, false)).toEqual([
 			{ kind: "realtime.ephemeral", value: { kind: "overlay-mode", mode: "cursor-chat-input" } },
 		]);
 
-		// Execute system-scope laser-pointer through full createApgRuntime host flow
+		// Execute system-scope laser-pointer & spotlight through full createApgRuntime host flow
 		const broadcasted: Array<{ pluginId: string; payload: ApgEphemeralPayload }> = [];
 		const previews: string[] = [];
 		const runtime = createApgRuntime(
@@ -97,10 +103,10 @@ describe("APG realtime.ephemeral & official interactive plugins", () => {
 			}
 		);
 
-		runtime.reconcile({ version: 1, plugins: [laserPlugin] });
+		runtime.reconcile({ version: 1, plugins: [laserPlugin, spotlightPlugin] });
 		await runtime.run("aevia.laser-pointer", "toggle-laser");
-		await runtime.run("aevia.laser-pointer", "toggle-spotlight");
-		await runtime.run("aevia.laser-pointer", "clear");
+		await runtime.run("aevia.spotlight", "toggle-spotlight");
+		await runtime.run("aevia.spotlight", "clear");
 		runtime.dispose();
 
 		expect(broadcasted.map((e) => e.payload)).toEqual([

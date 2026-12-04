@@ -80,6 +80,7 @@
 	import { apiUrl } from "../config/endpoints";
 	import RoomTextEditor from "../components/RoomTextEditor.vue";
 	import RoomEphemeralOverlay from "../components/RoomEphemeralOverlay.vue";
+	import RoomDesignGuidesOverlay from "../components/RoomDesignGuidesOverlay.vue";
 	import RoomExportStudioModal from "../components/RoomExportStudioModal.vue";
 	import ApgPanel from "../components/ApgPanel.vue";
 	import { createApgRuntime } from "../service/apgRuntime";
@@ -262,6 +263,7 @@
 	const textEditorRef = ref<InstanceType<typeof RoomTextEditor> | null>(null);
 	const editingStickyId = ref<string | null>(null);
 	const ephemeralOverlayRef = ref<InstanceType<typeof RoomEphemeralOverlay> | null>(null);
+	const designGuidesRef = ref<InstanceType<typeof RoomDesignGuidesOverlay> | null>(null);
 	const { commands, pendingUpdates, currentCommandIndex, loadedPageIds } = storeToRefs(commandStore);
 	const replaceLoadedPageWindow = commandStore.replaceLoadedPageWindow;
 	const applyLoadedPageDelta = commandStore.applyLoadedPageDelta;
@@ -562,6 +564,7 @@
 			initialSceneReady.value = true;
 			roomTransition.notifyRoomSceneReady();
 		},
+		isTransitionCurtainVisible: () => roomTransition.isCurtainVisible.value,
 		recoverRenderer: async () => {
 			workerBridge.dispose();
 			ctx.value = null;
@@ -648,11 +651,19 @@
 		},
 		onApgEphemeral: (payload) => {
 			if (payload && typeof payload === "object" && (payload as Record<string, unknown>).kind === "room-plugin-policy") {
-				const list = (payload as Record<string, unknown>).disabledIds;
+				const record = payload as Record<string, unknown>;
+				const list = record.disabledIds;
 				if (Array.isArray(list)) {
 					roomPluginDisabledIds.value = new Set(list.filter((v): v is string => typeof v === "string"));
 					apgPreferenceRevision.value++;
 					apgRuntime.reconcile(apgCatalog.value);
+				}
+				if (!record.silent && typeof record.changedPluginName === "string" && typeof record.enabled === "boolean") {
+					toast.info(
+						record.enabled
+							? `房主在本房间启用了「${record.changedPluginName}」插件`
+							: `房主在本房间禁用了「${record.changedPluginName}」插件`
+					);
 				}
 				return;
 			}
@@ -711,7 +722,11 @@
 			const commands = compileApgSceneMutations(request, { pluginId, packageDigest: plugin?.digest, actorId: userId.value, roomId: roomId.value, pageId: currentPageId.value, allocateId: apgUuid, nextLamport: () => useLamportStore().getNextLamport() });
 			if (!roomCommandController.pushBatch(commands).ok) throw new Error("Scene mutation failed");
 		},
-		preview: (pluginId, text) => { apgPreview.value = { pluginId, text }; },
+		preview: (pluginId, text) => {
+			if (pluginId === "aevia.spotlight" && overlayToolState.value.mode !== "spotlight") return;
+			if (pluginId === "aevia.laser-pointer" && overlayToolState.value.mode !== "laser") return;
+			apgPreview.value = { pluginId, text };
+		},
 		download: (_pluginId, file) => {
 			// The host writes the export: the guest hands over inert text and a safe name,
 			// and never receives a file handle, a DOM node or a URL of its own.
@@ -767,6 +782,10 @@
 			toast.success(`已导出 ${filename}`);
 		},
 		broadcastEphemeral: (pluginId, payload) => {
+			if (payload.kind === "blueprint-guides" || payload.kind === "snapshot-compare") {
+				designGuidesRef.value?.handleDesignEffect(payload as unknown as Record<string, unknown>);
+				return;
+			}
 			ephemeralOverlayRef.value?.dispatchLocalEffect(pluginId, payload);
 		},
 		cleanup: (id) => { if (apgPreview.value?.pluginId === id) apgPreview.value = null; },
@@ -793,6 +812,7 @@
 	};
 	const toggleRoomOwnerPlugin = (id: string, enabled: boolean) => {
 		if (userStore.roomRole !== "owner") return;
+		const pluginName = apgCatalog.value.plugins.find((p) => p.manifest.id === id)?.manifest.name ?? id;
 		const next = new Set(roomPluginDisabledIds.value);
 		if (enabled) next.delete(id);
 		else next.add(id);
@@ -803,8 +823,12 @@
 		roomCollabTransport.send("apg-ephemeral", {
 			kind: "room-plugin-policy",
 			disabledIds: Array.from(next),
+			changedPluginId: id,
+			changedPluginName: pluginName,
+			enabled,
 			pageId: currentPageId.value,
 		});
+		toast.info(enabled ? `已在本房间启用「${pluginName}」插件` : `已在本房间禁用「${pluginName}」插件`);
 		if (!enabled && apgPreview.value?.pluginId === id) apgPreview.value = null;
 	};
 	const runApgCommand = async (id: string, command: string) => {
@@ -818,7 +842,7 @@
 		if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,textarea,select,[role=textbox]"))) return;
 		if (event.key === "/" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat && !event.isComposing) {
 			const chatCmd = apgContributionIndex.value.commands.find(
-				(c) => c.pluginId === "aevia.cursor-reactions" && c.id === "chat"
+				(c) => (c.pluginId === "aevia.cursor-chat" || c.pluginId === "aevia.cursor-reactions") && c.id === "chat"
 			);
 			if (chatCmd) {
 				event.preventDefault();
@@ -1255,7 +1279,7 @@
 			:on-close="() => { showTimelapse = false; }"
 		/>
 		<RoomInvites v-if="showInvites" :room-id="roomId" :token="token" @close="showInvites = false" />
-		<RoomSettings v-if="showRoomSettings" :room-id="roomId" :room-name="roomName" :role="userStore.roomRole" @close="showRoomSettings = false" @changed="(name) => { roomName = name; }" @exit="() => { userStore.clearAll(); router.push('/'); }" />
+		<RoomSettings v-if="showRoomSettings" :room-id="roomId" :room-name="roomName" :role="userStore.roomRole" :online-members="memberList" :current-user-id="userId" :on-guest-action="changeGuest" @close="showRoomSettings = false" @changed="(name) => { roomName = name; }" @exit="() => { userStore.clearAll(); router.push('/'); }" />
 		<AccountPanel v-if="!accountStore.account" in-room @authenticated="enterWithAccount" />
 
 		<!-- Custom Cursor for Eraser -->
@@ -1321,13 +1345,18 @@
 			ref="ephemeralOverlayRef"
 			:user-id="userId"
 			:user-name="username"
+			:is-owner="userStore.roomRole === 'owner'"
 			:page-id="currentPageId"
 			:cursor-x="cursorX"
 			:cursor-y="cursorY"
 			:on-broadcast="(data) => roomCollabTransport.send('apg-ephemeral', data)"
 			:on-dot-vote-state-change="(state) => { dotVoteState = state; }"
-			:on-overlay-tool-change="(state) => { overlayToolState = state; }"
+			:on-overlay-tool-change="(state) => { overlayToolState = state; if (state.mode === 'none' && (apgPreview?.pluginId === 'aevia.laser-pointer' || apgPreview?.pluginId === 'aevia.spotlight')) apgPreview = null; }"
 			:on-dismiss-menus="dismissAllOpenMenus"
+		/>
+		<RoomDesignGuidesOverlay
+			ref="designGuidesRef"
+			:get-source-canvas="() => canvasRef"
 		/>
 
 		<!-- Multi-Selection Magic Tidy Action Bar -->
@@ -1395,7 +1424,15 @@
 				:is-toolbar-collapsed="isToolbarCollapsed"
 				:snap-to-shape="snapToShape"
 				:toggle-fullscreen="roomHeaderController.toggleFullscreen"
-				:toggle-menu="roomToolController.toggleMenu"
+				:toggle-menu="(menu) => {
+					if ((menu === 'pen' || menu === 'eraser') && (overlayToolState.mode !== 'none' || dotVoteState.brushing)) {
+						ephemeralOverlayRef?.exitMode();
+						roomEditorController.setTool(menu);
+						activeMenu = null;
+						return;
+					}
+					roomToolController.toggleMenu(menu);
+				}"
 				:set-tool="(tool) => { ephemeralOverlayRef?.exitMode(); roomEditorController.setTool(tool); }"
 				:set-color="roomEditorController.setColor"
 				:set-stroke-pattern="roomToolController.setStrokePattern"

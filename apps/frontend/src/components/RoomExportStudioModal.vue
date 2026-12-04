@@ -96,6 +96,38 @@
 		}
 	};
 
+	// Progressive 2x mipmap downsampling prevents thin 1-2px pen strokes from breaking/aliasing
+	// when a 2x/3x HiDPI canvas (e.g. 5104x2548) is displayed inside a ~480px preview box.
+	const downsampleForPreview = (source: HTMLCanvasElement, targetMaxW: number, targetMaxH: number): HTMLCanvasElement => {
+		const ratio = Math.min(1, targetMaxW / Math.max(1, source.width), targetMaxH / Math.max(1, source.height));
+		if (ratio >= 0.85) return source;
+		const destW = Math.max(1, Math.round(source.width * ratio));
+		const destH = Math.max(1, Math.round(source.height * ratio));
+		let curr: HTMLCanvasElement = source;
+		while (curr.width * 0.5 > destW && curr.height * 0.5 > destH) {
+			const next = document.createElement("canvas");
+			next.width = Math.max(destW, Math.round(curr.width * 0.5));
+			next.height = Math.max(destH, Math.round(curr.height * 0.5));
+			const nctx = next.getContext("2d");
+			if (nctx) {
+				nctx.imageSmoothingEnabled = true;
+				nctx.imageSmoothingQuality = "high";
+				nctx.drawImage(curr, 0, 0, next.width, next.height);
+			}
+			curr = next;
+		}
+		const finalCanvas = document.createElement("canvas");
+		finalCanvas.width = destW;
+		finalCanvas.height = destH;
+		const fctx = finalCanvas.getContext("2d");
+		if (fctx) {
+			fctx.imageSmoothingEnabled = true;
+			fctx.imageSmoothingQuality = "high";
+			fctx.drawImage(curr, 0, 0, destW, destH);
+		}
+		return finalCanvas;
+	};
+
 	const paintStyledPreview = () => {
 		const canvas = previewCanvasRef.value;
 		if (!props.visible || !canvas) {
@@ -105,7 +137,7 @@
 		const pageId = previewPageId.value;
 		let base = pageCanvasCache.get(pageId);
 		if (!base) {
-			// Render at 2x HiDPI so thin pen strokes never break or alias when scaled into the preview frame.
+			// Render at 2x HiDPI so thin pen strokes have rich subpixel coverage before mipmap downsampling.
 			base = renderPageToCanvas(rawCommands.value, pageId, logicalSize.value.w, logicalSize.value.h, 2);
 			pageCanvasCache.set(pageId, base);
 		}
@@ -119,14 +151,20 @@
 			format: selectedFormat.value === "markdown" ? "png" : selectedFormat.value,
 			quality: quality.value / 100,
 		});
-		canvas.width = styled.width;
-		canvas.height = styled.height;
+		const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
+		const rect = canvas.parentElement?.getBoundingClientRect();
+		const targetW = Math.round(Math.max(480, rect?.width || 560) * dpr);
+		const targetH = Math.round(Math.max(320, rect?.height || 380) * dpr);
+		const crisp = downsampleForPreview(styled, targetW, targetH);
+
+		canvas.width = crisp.width;
+		canvas.height = crisp.height;
 		const ctx = canvas.getContext("2d");
 		if (ctx) {
 			ctx.imageSmoothingEnabled = true;
 			ctx.imageSmoothingQuality = "high";
 			ctx.clearRect(0, 0, canvas.width, canvas.height);
-			ctx.drawImage(styled, 0, 0);
+			ctx.drawImage(crisp, 0, 0);
 		}
 		isPreviewLoading.value = false;
 	};

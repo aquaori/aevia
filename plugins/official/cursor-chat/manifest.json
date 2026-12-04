@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.cursor-chat",
+  "name": "画布评论气泡",
+  "version": "1.0.0",
+  "scope": "user",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "chat",
+        "label": "画布评论气泡",
+        "shortcut": "Alt+Shift+6"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "cursor-chat-tool",
+        "label": "评论气泡",
+        "description": "点击画布任意位置固定评论气泡（快捷键 /）",
+        "placement": "more",
+        "kind": "command",
+        "icon": "💬",
+        "command": "chat"
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.snapshot-compare",
+  "name": "改稿拉帘对比",
+  "version": "1.0.0",
+  "scope": "user",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral",
+    "ui.preview"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "capture",
+        "label": "拍摄改前快照"
+      },
+      {
+        "id": "toggle-compare",
+        "label": "开启/关闭拉帘对比"
+      },
+      {
+        "id": "clear",
+        "label": "清除快照"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "snapshot-compare-menu",
+        "label": "拉帘对比",
+        "description": "拍摄改前快照，左右拖动拉帘直观对比改稿差异",
+        "placement": "more",
+        "kind": "popover",
+        "icon": "sparkles",
+        "title": "改稿前后拉帘对比",
+        "layout": "list",
+        "items": [
+          {
+            "command": "capture",
+            "label": "拍摄「改前快照」",
+            "description": "定格当前画布画面作为对比基准",
+            "icon": "📸",
+            "tone": "accent"
+          },
+          {
+            "command": "toggle-compare",
+            "label": "开启 / 暂停拉帘对比",
+            "description": "拖动左右分割线实时对比改前与当前画布",
+            "icon": "🌓"
+          },
+          {
+            "command": "clear",
+            "label": "清除快照并退出",
+            "description": "释放当前对比快照",
+            "icon": "🗑",
+            "tone": "danger"
+          }
+        ]
+      }
+    ]
+  }
+}

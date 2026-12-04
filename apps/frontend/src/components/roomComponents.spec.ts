@@ -19,6 +19,7 @@ import RoomToolbar from "./RoomToolbar.vue";
 import RoomTransitionCurtain from "./RoomTransitionCurtain.vue";
 import RoomTimelapseBar from "./RoomTimelapseBar.vue";
 import RoomEphemeralOverlay from "./RoomEphemeralOverlay.vue";
+import RoomDesignGuidesOverlay from "./RoomDesignGuidesOverlay.vue";
 import ApgPanel from "./ApgPanel.vue";
 import RoomExportStudioModal from "./RoomExportStudioModal.vue";
 import { buildZipArchive, renderRoomCanvasExport } from "../service/exportRoomCanvas";
@@ -118,7 +119,7 @@ describe("Room Vue components", () => {
 			props: { visible: true, onClose: onCloseShortcuts },
 		});
 		expect(shortcuts.text()).toContain("快捷指令");
-		await shortcuts.find("button").trigger("click");
+		await shortcuts.find('button[aria-label="关闭快捷键面板"]').trigger("click");
 		expect(onCloseShortcuts).toHaveBeenCalled();
 
 		const sizePreview = mount(RoomSizePreview, {
@@ -258,9 +259,9 @@ describe("Room Vue components", () => {
 		await flushPromises();
 		expect(invitesWrapper.text()).toContain("撤销");
 		const inviteBtns = invitesWrapper.findAll("button");
-		await inviteBtns[1]!.trigger("click"); // create
+		await inviteBtns.find((b) => b.text().includes("创建并复制链接"))?.trigger("click");
 		await flushPromises();
-		await invitesWrapper.findAll("button")[2]?.trigger("click"); // revoke
+		await invitesWrapper.findAll("button").find((b) => b.text().includes("撤销"))?.trigger("click");
 		await flushPromises();
 		expect(postSpy).toHaveBeenCalled();
 
@@ -275,18 +276,22 @@ describe("Room Vue components", () => {
 		await flushPromises();
 		expect(patchSpy).toHaveBeenCalled();
 
-		// Trigger delete confirmation and confirm
+		// Switch to Danger tab, trigger delete confirmation, and confirm
+		await settingsWrapper.find('button[data-settings-tab="danger"]').trigger("click");
+		await flushPromises();
 		await settingsWrapper.find("button.entry-danger-link").trigger("click");
 		await flushPromises();
 		await settingsWrapper.find("button.entry-button.danger").trigger("click");
 		await flushPromises();
 		expect(deleteSpy).toHaveBeenCalled();
 
-		// Exercise member role/kick/ban/transfer actions in RoomSettings
+		// Switch to Members tab and exercise member role/kick/ban/transfer actions in RoomSettings
 		const settingsActions = mount(RoomSettings, {
 			props: { roomId: "880001", roomName: "Old Name", role: "owner" },
 			global: { stubs: { Teleport: true } },
 		});
+		await flushPromises();
+		await settingsActions.find('button[data-settings-tab="members"]').trigger("click");
 		await flushPromises();
 		const memberButtons = settingsActions.findAll(".entry-member-actions button");
 		for (const btn of memberButtons) {
@@ -506,7 +511,10 @@ describe("Room Vue components", () => {
 		vm.dispatchLocalEffect("aevia.cursor-reactions", { kind: "reaction-burst", emoji: "🎉", count: 6 });
 		expect(onBroadcast).toHaveBeenCalledWith(expect.objectContaining({ kind: "reaction-burst", emoji: "🎉" }));
 
-		vm.dispatchLocalEffect("aevia.cursor-reactions", { kind: "overlay-mode", mode: "cursor-chat-input" });
+		vm.dispatchLocalEffect("aevia.cursor-chat", { kind: "overlay-mode", mode: "cursor-chat-input" });
+		await wrapper.vm.$nextTick();
+		// Figma-style comment pin: click canvas to pin position first, then type & submit
+		await wrapper.find("canvas").trigger("pointerdown", { clientX: 200, clientY: 160 });
 		await wrapper.vm.$nextTick();
 		const input = wrapper.find("input");
 		expect(input.exists()).toBe(true);
@@ -703,5 +711,43 @@ describe("Room Vue components", () => {
 		await toolbar.find('[data-apg-command="aevia.cursor-reactions:burst-party"]').trigger("click");
 		expect(onRun).toHaveBeenCalledWith("aevia.cursor-reactions", "burst-party");
 		toolbar.unmount();
+	});
+
+	it("RoomDesignGuidesOverlay handles blueprint grids, guides, redline ruler, and Before/After snapshot compare", async () => {
+		const fakeCanvas = document.createElement("canvas");
+		fakeCanvas.width = 200;
+		fakeCanvas.height = 120;
+		fakeCanvas.toDataURL = vi.fn(() => "data:image/png;base64,AAAA");
+		const wrapper = mount(RoomDesignGuidesOverlay, {
+			props: { getSourceCanvas: () => fakeCanvas },
+		});
+		const vm = wrapper.vm as unknown as {
+			handleDesignEffect: (payload: Record<string, unknown>) => void;
+		};
+
+		vm.handleDesignEffect({ kind: "blueprint-guides", action: "toggle-grid", grid: "golden" });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.text()).toContain("黄金分割");
+
+		vm.handleDesignEffect({ kind: "blueprint-guides", action: "toggle-ruler" });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find('[data-testid="blueprint-ruler-layer"]').exists()).toBe(true);
+
+		vm.handleDesignEffect({ kind: "blueprint-guides", action: "clear" });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find('[data-testid="blueprint-ruler-layer"]').exists()).toBe(false);
+
+		vm.handleDesignEffect({ kind: "snapshot-compare", action: "capture" });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find('[data-testid="snapshot-compare-bar"]').exists()).toBe(true);
+
+		vm.handleDesignEffect({ kind: "snapshot-compare", action: "toggle" });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find('[data-testid="snapshot-compare-curtain"]').exists()).toBe(true);
+
+		vm.handleDesignEffect({ kind: "snapshot-compare", action: "clear" });
+		await wrapper.vm.$nextTick();
+		expect(wrapper.find('[data-testid="snapshot-compare-bar"]').exists()).toBe(false);
+		wrapper.unmount();
 	});
 });

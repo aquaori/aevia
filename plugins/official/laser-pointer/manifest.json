@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "apiVersion": 1,
   "id": "aevia.laser-pointer",
-  "name": "虹彩激光与聚光灯",
+  "name": "虹彩激光笔",
   "version": "1.0.0",
   "scope": "system",
   "main": "main.js",
@@ -18,32 +18,19 @@
         "shortcut": "Alt+Shift+0"
       },
       {
-        "id": "toggle-spotlight",
-        "label": "聚光灯讲解"
-      },
-      {
         "id": "clear",
-        "label": "关闭讲解特效"
+        "label": "关闭激光笔"
       }
     ],
     "toolbarItems": [
       {
         "id": "laser-tool",
         "label": "激光笔",
-        "description": "1.4s 渐隐虹彩激光轨迹，按 Esc 退出",
+        "description": "1.4s 渐隐虹彩激光轨迹",
         "placement": "more",
         "kind": "command",
         "icon": "wand",
         "command": "toggle-laser"
-      },
-      {
-        "id": "spotlight-tool",
-        "label": "聚光灯",
-        "description": "聚焦光标区域讲解，按 Esc 退出",
-        "placement": "more",
-        "kind": "command",
-        "icon": "flashlight",
-        "command": "toggle-spotlight"
       }
     ]
   }

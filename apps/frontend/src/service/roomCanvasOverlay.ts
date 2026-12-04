@@ -59,7 +59,7 @@ interface RoomCanvasOverlayOptions {
 	) => void;
 }
 
-const CURSOR_LABEL_FONT = "500 12px 'Segoe UI', sans-serif";
+const CURSOR_LABEL_FONT = "600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif";
 
 const previewBox = (
 	preview: ProductPreviewState,
@@ -497,21 +497,24 @@ export const createRoomCanvasOverlay = (options: RoomCanvasOverlayOptions) => {
 
 			uiCtx.value!.save();
 			uiCtx.value!.translate(x, y);
-			uiCtx.value!.fillStyle = color;
+
+			// Figma-style sculpted collaborator pointer arrow with crisp white outline & soft shadow
 			uiCtx.value!.beginPath();
-			uiCtx.value!.moveTo(0, 0);
-			uiCtx.value!.lineTo(5.5, 15.5);
-			uiCtx.value!.lineTo(8.5, 11);
-			uiCtx.value!.lineTo(14, 11);
+			uiCtx.value!.moveTo(0.5, 0.5);
+			uiCtx.value!.lineTo(4.2, 16.2);
+			uiCtx.value!.lineTo(7.8, 11.4);
+			uiCtx.value!.lineTo(13.8, 10.6);
 			uiCtx.value!.closePath();
-			uiCtx.value!.shadowColor = "rgba(0, 0, 0, 0.4)";
-			uiCtx.value!.shadowBlur = 3;
-			uiCtx.value!.shadowOffsetX = 1;
-			uiCtx.value!.shadowOffsetY = 1;
+			uiCtx.value!.shadowColor = "rgba(15, 23, 42, 0.24)";
+			uiCtx.value!.shadowBlur = 6;
+			uiCtx.value!.shadowOffsetX = 0;
+			uiCtx.value!.shadowOffsetY = 2;
+			uiCtx.value!.fillStyle = color;
 			uiCtx.value!.fill();
 			uiCtx.value!.shadowColor = "transparent";
-			uiCtx.value!.strokeStyle = "white";
-			uiCtx.value!.lineWidth = 1;
+			uiCtx.value!.strokeStyle = "#ffffff";
+			uiCtx.value!.lineWidth = 1.6;
+			uiCtx.value!.lineJoin = "round";
 			uiCtx.value!.stroke();
 
 			if (cursor.userName) {
@@ -519,36 +522,45 @@ export const createRoomCanvasOverlay = (options: RoomCanvasOverlayOptions) => {
 					uiCtx.value!.font = CURSOR_LABEL_FONT;
 					fontPrepared = true;
 				}
-				const textPaddingX = 6;
-				const textPaddingY = 3;
+				const textPaddingX = 8;
 				let textWidth = cursorLabelWidthCache.get(cursor.userName);
 				if (textWidth === undefined) {
 					textWidth = uiCtx.value!.measureText(cursor.userName).width;
 					cursorLabelWidthCache.set(cursor.userName, textWidth);
 				}
-				const trX = 10;
-				const trY = 10;
-				const trW = textWidth + textPaddingX * 2;
-				const trH = 16 + textPaddingY * 2;
-				const r = 4;
+				const trX = 11;
+				const trY = 13;
+				const trW = Math.ceil(textWidth + textPaddingX * 2);
+				const trH = 20;
+				const r = 10;
 
+				uiCtx.value!.shadowColor = "rgba(15, 23, 42, 0.18)";
+				uiCtx.value!.shadowBlur = 8;
+				uiCtx.value!.shadowOffsetX = 0;
+				uiCtx.value!.shadowOffsetY = 2;
 				uiCtx.value!.fillStyle = color;
 				uiCtx.value!.beginPath();
-				uiCtx.value!.moveTo(trX + r, trY);
+				// Slightly sharper top-left corner (4px) connecting visually to the arrow tip, full pill elsewhere
+				uiCtx.value!.moveTo(trX + 4, trY);
 				uiCtx.value!.lineTo(trX + trW - r, trY);
 				uiCtx.value!.quadraticCurveTo(trX + trW, trY, trX + trW, trY + r);
 				uiCtx.value!.lineTo(trX + trW, trY + trH - r);
 				uiCtx.value!.quadraticCurveTo(trX + trW, trY + trH, trX + trW - r, trY + trH);
 				uiCtx.value!.lineTo(trX + r, trY + trH);
 				uiCtx.value!.quadraticCurveTo(trX, trY + trH, trX, trY + trH - r);
-				uiCtx.value!.lineTo(trX, trY + r);
-				uiCtx.value!.quadraticCurveTo(trX, trY, trX + r, trY);
+				uiCtx.value!.lineTo(trX, trY + 4);
+				uiCtx.value!.quadraticCurveTo(trX, trY, trX + 4, trY);
 				uiCtx.value!.closePath();
 				uiCtx.value!.fill();
 
-				uiCtx.value!.fillStyle = "white";
+				uiCtx.value!.shadowColor = "transparent";
+				uiCtx.value!.strokeStyle = "rgba(255, 255, 255, 0.88)";
+				uiCtx.value!.lineWidth = 1.2;
+				uiCtx.value!.stroke();
+
+				uiCtx.value!.fillStyle = "#ffffff";
 				uiCtx.value!.textBaseline = "middle";
-				uiCtx.value!.fillText(cursor.userName, trX + textPaddingX, trY + trH / 2 + 1);
+				uiCtx.value!.fillText(cursor.userName, trX + textPaddingX, trY + trH / 2 + 0.5);
 			}
 
 			uiCtx.value!.restore();

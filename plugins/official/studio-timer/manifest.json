@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "apiVersion": 1,
   "id": "aevia.studio-timer",
-  "name": "协作倒计时与圆点投票",
+  "name": "协作倒计时",
   "version": "1.0.0",
   "scope": "system",
   "main": "main.js",
@@ -14,10 +14,6 @@
       {
         "id": "timer-setup",
         "label": "发起自定义倒计时"
-      },
-      {
-        "id": "vote-setup",
-        "label": "发起自定义圆点投票"
       }
     ],
     "toolbarItems": [
@@ -29,15 +25,6 @@
         "kind": "command",
         "icon": "timer",
         "command": "timer-setup"
-      },
-      {
-        "id": "dot-voting",
-        "label": "圆点投票",
-        "description": "自定义主题与每人票数，在工具栏启用圆点贴纸投票",
-        "placement": "more",
-        "kind": "command",
-        "icon": "🎯",
-        "command": "vote-setup"
       }
     ]
   }
