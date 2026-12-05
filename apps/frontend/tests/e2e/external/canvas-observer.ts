@@ -58,8 +58,9 @@ export const CANVAS_OBSERVER_INIT_SCRIPT = String.raw`
 			.sort((left, right) => left.zIndex - right.zIndex || left.index - right.index);
 	const getPrimaryCanvas = () => {
 		const canvases = getCanvases();
-		if (canvases.length === 0) throw new Error("canvas observer could not find any canvas");
-		return canvases[0];
+		const primary = canvases.find(({ canvas }) => canvas.dataset.testid === "room-canvas") ?? canvases[0];
+		if (!primary) throw new Error("canvas observer could not find any canvas");
+		return primary;
 	};
 	const diffRatio = (left, right, threshold = 12) => {
 		const length = Math.min(left.length, right.length);
@@ -161,7 +162,7 @@ const ensureCanvasObserver = async (page: Page) => {
 	}, CANVAS_OBSERVER_INIT_SCRIPT);
 };
 
-export const primaryCanvas = (page: Page) => page.locator("canvas").first();
+export const primaryCanvas = (page: Page) => page.getByTestId("room-canvas");
 
 export const installCanvasObserver = ensureCanvasObserver;
 
@@ -182,7 +183,7 @@ export const captureCanvasPng = async (page: Page, roi?: Roi, canvasOnly = false
 		: box;
 	// Screenshot still exercises the real compositor/OffscreenCanvas. Temporary visibility
 	// rules remove DOM controls covering the board without reading application internals.
-	return page.screenshot({ clip, style: canvasOnly ? "body * { visibility: hidden !important; } canvas { visibility: visible !important; }" : undefined });
+	return page.screenshot({ clip, style: canvasOnly ? "body * { visibility: hidden !important; } [data-testid=room-canvas] { visibility: visible !important; }" : undefined });
 };
 
 export const captureVisibleScreenshotSample = async (page: Page, roi?: Roi): Promise<CanvasSample> => {

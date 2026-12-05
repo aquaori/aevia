@@ -13,6 +13,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/App.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -48,6 +53,11 @@
         {
           "kind": "browser",
           "file": "apps/frontend/tests/browser/apg-contributions.browser.spec.ts"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools",
+          "level": "e2e"
         }
       ]
     },
@@ -76,6 +86,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
         }
       ]
     },
@@ -90,6 +105,16 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-overlays",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
         }
       ]
     },
@@ -104,6 +129,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
         }
       ]
     },
@@ -266,6 +296,21 @@
         {
           "kind": "browser",
           "file": "apps/frontend/tests/browser/apg-contributions.browser.spec.ts"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-overlays",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
         }
       ]
     },
@@ -280,6 +325,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -762,6 +812,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/apgManifestContract.unit.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/officialInteractivePlugins.unit.spec.ts",
+          "level": "unit"
         }
       ]
     },
@@ -790,6 +845,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/apgSandbox.unit.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/officialInteractivePlugins.unit.spec.ts",
+          "level": "unit"
         }
       ]
     },
@@ -804,6 +864,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/apgSandbox.unit.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/officialInteractivePlugins.unit.spec.ts",
+          "level": "unit"
         }
       ]
     },
@@ -1032,6 +1097,16 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "browser",
+          "file": "apps/frontend/tests/browser/room-export.browser.spec.ts",
+          "level": "browser-component"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
         }
       ]
     },
@@ -1186,6 +1261,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/roomCollabTransport.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
         }
       ]
     },
@@ -1518,6 +1598,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/views/views.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -1532,6 +1617,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/views/views.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -1550,6 +1640,31 @@
         {
           "kind": "external",
           "caseId": "native-plugin-tools"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-overlays",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools",
+          "level": "e2e"
         }
       ]
     },

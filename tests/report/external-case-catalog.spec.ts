@@ -13,6 +13,10 @@ describe("external case catalog", () => {
 			"concurrent-crossing-visual-consistency",
 			"late-joiner-visual-consistency",
 			"protocol-multipage-isolation",
+			"entry-views",
+			"apg-overlays",
+			"apg-activities",
+			"apg-studio",
 			"apg-official-business",
 		]);
 		expect(Object.values(EXTERNAL_CASES).length).toBeGreaterThanOrEqual(CI_REQUIRED_EXTERNAL_CASE_IDS.length);

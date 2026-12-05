@@ -1317,6 +1317,7 @@
 			<!-- Main Drawing Canvas (Bottom Layer) -->
 			<canvas
 				ref="canvasRef"
+				data-testid="room-canvas"
 				:key="mainCanvasGeneration"
 				@dblclick="initialSceneReady && userStore.roomRole !== 'viewer' && roomPointerControllerRef?.editSelectedText($event)"
 				@pointerdown="initialSceneReady && userStore.roomRole !== 'viewer' && !dismissAllOpenMenus() && startDrawing($event)"
@@ -1340,7 +1341,7 @@
 			></canvas>
 		</div>
 
-		<!-- Ephemeral APG Overlay (placed AFTER main whiteboard canvas in DOM so locator('canvas').first() always targets the main canvas) -->
+		<!-- Ephemeral APG Overlay -->
 		<RoomEphemeralOverlay
 			ref="ephemeralOverlayRef"
 			:user-id="userId"

@@ -21,7 +21,7 @@ Root:
 - `tests/report/feature-obligations.spec.ts`: TypeScript AST parity checks for frontend routes/tools, validates evidence references, and verifies catalog shape.
 - `tests/browser-launch.ts`: selected Playwright browser and Chromium executable resolution.
 - `.github/workflows/quick.yml`: development branch push commit-message lint and changed-file ESLint/gofmt. PR-title validation is in `pr.yml`.
-- `.github/workflows/ci.yml`: Linux/Chromium core on development branch push; OS/browser matrix is scheduled or manually dispatched. It does not run performance gates.
+- `.github/workflows/ci.yml`: Linux/Chromium core on development branch push; CI Hub dispatches the nightly OS/browser matrix. Matrix E2E serves an isolated Vite build (`AEVIA_TEST_BUNDLE=1`) with caching disabled in preview so WebKit Worker reloads retain the embedder policy. It does not run performance gates.
 - `.github/workflows/pr.yml`: validates the source push runs and runs the `pr` managed profile on the proposed merge; `.github/workflows/main.yml` builds and smoke-checks the merged main commit. See `docs/git-event-ci.md`.
 - `tests/reports/`: generated report outputs.
 
@@ -36,6 +36,10 @@ Frontend:
 - `apps/frontend/tests/e2e/external/`: current external E2E and benchmark harness.
 
 ## External E2E Harness
+
+- Target the explicit room canvas marker. The room has separate ink, cursor, APG and transition canvases in different stacking contexts. Keep full UI screenshots available for obstruction diagnostics.
+- The Lab fixture discovers official APG package directories and installs their signed manifests. Interactive official packages also have QuickJS command contracts and managed Playwright cases for entry, overlays, activities and studio behavior.
+- Compare successful managed runs with `npx tsx tests/report/coverage-diff.ts <baseline-run-dir> <candidate-run-dir>`. Use a clean baseline checkout and run the comparison from the candidate checkout whose source matches its manifest. The report includes TS totals and changed executable lines, plus deduplicated Go coverage by package.
 
 Important files:
 

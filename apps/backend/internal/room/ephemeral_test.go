@@ -1,9 +1,12 @@
 package room
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
+
+	"collaborative-whiteboard/apps/backend/internal/domain"
 )
 
 func newTestActorWithClients(clients ...ClientInfo) *Actor {
@@ -120,6 +123,12 @@ func TestEphemeralSpotlightMutexAndDisconnectRelease(t *testing.T) {
 		t.Fatalf("expected alice spotlight state to bounce back to bob, got %#v", bounced)
 	}
 
+	// A non-holder must leave both the server state and the remote view intact.
+	actor.handleApgEphemeral(bob, map[string]any{"kind": "spotlight-clear"})
+	if actor.ephemeral.spotlightOwnerID != "alice" || len(drainJSONEnvelopes(alice.Send)) != 0 {
+		t.Fatal("non-holder cleared or broadcast a clear for Alice's spotlight")
+	}
+
 	// Alice disconnects -> spotlight is automatically released and spotlight-clear broadcast
 	delete(actor.state.Clients, alice.ID)
 	actor.releaseClientEphemeral(alice)
@@ -129,5 +138,36 @@ func TestEphemeralSpotlightMutexAndDisconnectRelease(t *testing.T) {
 	cleared := drainJSONEnvelopes(bob.Send)
 	if len(cleared) != 1 || cleared[0].Data["kind"] != "spotlight-clear" {
 		t.Fatalf("expected spotlight-clear broadcast on disconnect, got %#v", cleared)
+	}
+}
+
+func TestEphemeralRoomPolicyRequiresOwnerBeforeBroadcast(t *testing.T) {
+	guest := ClientInfo{ID: "guest", UserID: "guest", Send: make(chan Outbound, 8)}
+	peer := ClientInfo{ID: "peer", UserID: "peer", Send: make(chan Outbound, 8)}
+	owner := ClientInfo{ID: "owner", UserID: "owner", Account: true, Send: make(chan Outbound, 8)}
+	actor := newTestActorWithClients(guest, peer, owner)
+	store, _, _ := newRoomActorTestHarness(t, "111112")
+	actor.store = store
+	if err := store.CreateOwnedRoom(context.Background(), domain.Room{RoomID: actor.roomID, Name: "Owned room"}, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	policy := map[string]any{"kind": "room-plugin-policy", "disabledIds": []any{"aevia.board-templates"}}
+
+	actor.handleApgEphemeral(guest, policy)
+	if actor.ephemeral.pluginPolicy != nil || len(drainJSONEnvelopes(peer.Send)) != 0 {
+		t.Fatal("non-owner room policy was applied or exposed to peers")
+	}
+	actor.handleApgEphemeral(owner, policy)
+	if actor.ephemeral.pluginPolicy == nil {
+		t.Fatal("owner's room policy was ignored")
+	}
+	events := drainJSONEnvelopes(peer.Send)
+	if len(events) != 1 || events[0].Data["kind"] != "room-plugin-policy" || events[0].Data["userId"] != owner.UserID {
+		t.Fatalf("owner's policy did not reach the peer: %#v", events)
+	}
+	actor.sendEphemeralSnapshot(guest)
+	events = drainJSONEnvelopes(guest.Send)
+	if len(events) != 2 || events[1].Data["silent"] != true {
+		t.Fatalf("late joiner did not receive the stored policy: %#v", events)
 	}
 }

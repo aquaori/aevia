@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyzeChangeObligations } from "../lab/change-obligations";
 import { mergeSelections, resolveChangeObligationPlan } from "../lab/resolve-only";
 import { buildAggregate } from "./aggregate";
@@ -17,6 +17,7 @@ const makeTempDir = (): string => {
 };
 
 afterEach(() => {
+	vi.unstubAllEnvs();
 	while (tempDirs.length > 0) {
 		fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
 	}
@@ -262,6 +263,10 @@ describe("change obligations enforcement", () => {
 	});
 
 	it("works end-to-end against a real git commit range and handles renames cleanly", () => {
+		// A commit hook can point Git at the linked worktree's administrative directory.
+		// Let Git discover the temporary repository before running its first command.
+		const localEnv = execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" });
+		for (const name of localEnv.trim().split(/\r?\n/)) vi.stubEnv(name, undefined);
 		const repo = makeTempDir();
 		const runGit = (args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
 		runGit(["init", "-q"]);

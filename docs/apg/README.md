@@ -168,7 +168,9 @@ Files: `apps/frontend/src/views/RoomView.vue`, `apps/frontend/src/service/apgRun
    enabled, program-bearing entry whose scope is `system` or locally enabled.
 3. **Activation.** The first command for a plugin creates a module worker, boots QuickJS,
    installs the frozen `apg` global, evaluates `main.js`, and runs `onActivate` hooks.
-   Activation must return an empty effect list. Workers are capped at 8 active plugins.
+   Activation must return an empty effect list. Eight plugin workers may coexist.
+   The runtime can release an idle sandbox and reactivate it on its next invocation.
+   Guest memory is transient.
 4. **Input assembly.** The host reads only what the manifest permits: a scene snapshot
    (at most 512 elements) with `scene.read`, the room shared state with
    `storage.shared`, and the declared command resource for `system` plugins.

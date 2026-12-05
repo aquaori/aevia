@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { PNG } from "pngjs";
 import type { SuiteContext, CaseResult } from "./types";
 import { createRoomWithUsers, joinRoom } from "./protocol-driver";
-import { drawLine, openRoomPage, pressRedo, pressUndo } from "./ui-driver";
-import { captureCanvasSample, waitForCanvasChange, waitForNonBlankCanvas, compareCanvasPages, measureInk, saveCanvasPng } from "./canvas-observer";
+import { drawLine, openRoomPage, pressRedo, pressUndo, readPageDiagnostics } from "./ui-driver";
+import { captureCanvasPng, captureCanvasSample, waitForCanvasChange, waitForNonBlankCanvas, compareCanvasPages, measureInk, saveCanvasPng } from "./canvas-observer";
 
 export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseResult,"id"|"durationMs">> {
   const binary = process.env.AEVIA_TEST_APG_BINARY;
@@ -27,7 +29,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
   let late: Awaited<ReturnType<typeof openRoomPage>> | undefined;
   try {
     const ensurePluginMenuOpen = async (client: typeof a) => {
-      const cmdBtn = client.page.locator("[data-apg-command]").first();
+      const cmdBtn = client.page.locator('[data-apg-command="aevia.shared-counter:read"]');
       if (!(await cmdBtn.isVisible().catch(() => false))) {
         await client.page.getByRole("button", { name: "扩展互动工具", exact: true }).click({ timeout: 20000 });
       }
@@ -37,14 +39,30 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
       await client.page.locator('[data-apg-command="' + id + '"]').click({timeout:20000});
       await client.page.getByTestId("apg-panel").getByRole("status").filter({hasText:text}).waitFor({timeout:15000});
     };
+    const waitForMatchingScene = async (left: typeof a, right: typeof a, stage: string) => {
+      const deadline = Date.now() + 5000;
+      let diff = await compareCanvasPages(left.page, right.page, { threshold: 0.012 });
+      while (diff.diffRatio > diff.passThreshold && Date.now() < deadline) {
+        await delay(100);
+        diff = await compareCanvasPages(left.page, right.page, { threshold: 0.012 });
+      }
+      if (diff.diffRatio > diff.passThreshold) {
+        const dir = path.join(context.config.reportDir, "artifacts", `apg-${stage}`);
+        await Promise.all([
+          saveCanvasPng(left.page, path.join(dir, "left.png")),
+          saveCanvasPng(right.page, path.join(dir, "right.png")),
+        ]);
+        throw new Error(`APG ${stage} divergence: ${diff.diffRatio} > ${diff.passThreshold}`);
+      }
+      return diff;
+    };
     await run(a,"aevia.shared-counter:increment","Counter: 1");
     await run(b,"aevia.shared-counter:read","Counter: 1");
     await run(a,"aevia.shape-template:insert","Card inserted");
     await waitForNonBlankCanvas(b.page, { timeoutMs: 20000 });
     const pixels = await captureCanvasSample(b.page);
     if (pixels.nonBlankRatio <= 0) throw new Error("Native template has no remote pixels");
-    const diff = await compareCanvasPages(a.page,b.page,{threshold:0.012});
-    if (diff.diffRatio > diff.passThreshold) throw new Error("APG native scene divergence");
+    const diff = await waitForMatchingScene(a, b, "native-scene");
     // The native bundle shares one host history group, so a single undo must remove the
     // whole template on every client, and redo must bring it back. History rides the normal
     // scene path: no plugin runs for either direction.
@@ -84,7 +102,10 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const paletteRoi = { x: Math.round(paletteWidth*0.66), y: Math.round(paletteHeight*0.14), width: Math.round(paletteWidth*0.28), height: Math.round(paletteHeight*0.18) };
     const beforePalette = await captureCanvasSample(a.page, paletteRoi);
     await drawLine(a.page, paletteWidth*0.7, paletteHeight*0.2, paletteWidth*0.9, paletteHeight*0.25, 24);
-    const inkColor = measureInk(beforePalette, await captureCanvasSample(a.page, paletteRoi));
+    const { sample: paintedPalette } = await waitForCanvasChange(a.page, beforePalette, {
+      roi: paletteRoi, timeoutMs: 15000, minDiffRatio: 0.0005,
+    });
+    const inkColor = measureInk(beforePalette, paintedPalette);
     if (inkColor.coverage <= 0.0005) throw new Error("Palette stroke left no ink");
     if (Math.abs(inkColor.r-0xdb) > 70 || Math.abs(inkColor.g-0x27) > 70 || Math.abs(inkColor.b-0x77) > 70) {
       throw new Error(`Palette colour not applied: ${JSON.stringify(inkColor)}`);
@@ -99,8 +120,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     const beforeStroke = await captureCanvasSample(b.page, inkRoi);
     await drawLine(a.page, viewport.width*0.26, viewport.height*0.66, viewport.width*0.62, viewport.height*0.74, 24);
     await waitForCanvasChange(b.page, beforeStroke, {roi: inkRoi, timeoutMs: 15000});
-    const inkDiff = await compareCanvasPages(a.page,b.page,{threshold:0.012});
-    if (inkDiff.diffRatio > inkDiff.passThreshold) throw new Error("APG preset stroke diverged between clients");
+    const inkDiff = await waitForMatchingScene(a, b, "preset-stroke");
     // Native text and a sticky note are also plugin output: the peer must render them, and
     // the inspector must count each element once (two card shapes + note background + caption).
     const noteRoi = { x: Math.round(viewport.width*0.66), y: Math.round(viewport.height*0.32), width: Math.round(viewport.width*0.28), height: Math.round(viewport.height*0.3) };
@@ -131,18 +151,26 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     await waitForCanvasChange(b.page,componentV1,{roi:componentRoi,timeoutMs:15000});
     await run(a,"aevia.shape-template:image","Image inserted");
     const imageRoi={x:Math.round(viewport.width*0.8),y:Math.round(viewport.height*0.1),width:Math.round(viewport.width*0.06),height:Math.round(viewport.height*0.06)};
-    const waitImage = async (client: typeof a) => {
+    const waitImage = async (client: typeof a, label: string) => {
       const deadline=Date.now()+15000;
+      let greenRatio: number;
       while(true){
-        const pixels=(await captureCanvasSample(client.page,imageRoi)).pixels ?? [];
+        // A transferred canvas can be visible in the compositor before drawImage readback
+        // sees its pixels. Compare the same colour in the visible canvas instead.
+        const pixels = PNG.sync.read(await captureCanvasPng(client.page, imageRoi, true)).data;
         let green=0;
         for(let index=0;index<pixels.length;index+=4)if(Math.abs(pixels[index]!-22)<5&&Math.abs(pixels[index+1]!-163)<5&&Math.abs(pixels[index+2]!-74)<5)green++;
-        if(green>pixels.length/8)return;
-        if(Date.now()>deadline)throw new Error("Image bytes did not reach the canvas");
-        await client.page.waitForTimeout(40);
+        greenRatio = green / (pixels.length / 4);
+        if (greenRatio > 0.5) return;
+        if (Date.now() > deadline) break;
+        await delay(100);
       }
+      const dir = path.join(context.config.reportDir, "artifacts", "apg-image");
+      await saveCanvasPng(client.page, path.join(dir, `${label}.png`));
+      const frames = readPageDiagnostics(client.page)?.frames.slice(-16);
+      throw new Error(`APG image missing on ${label}: green pixel ratio ${greenRatio}; recent frames: ${JSON.stringify(frames)}`);
     };
-    await Promise.all([waitImage(a),waitImage(b)]);
+    await Promise.all([waitImage(a, "author"), waitImage(b, "peer")]);
     if(batchFrames<5)throw new Error("Plugin templates did not use atomic batches");
     await ensurePluginMenuOpen(a);
     cli("disable","aevia.shape-template");
@@ -159,8 +187,7 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
     await insertButton.waitFor({state:"detached",timeout:30000});
     const user = await joinRoom(context.config,roomId,"APGLate");
     late = await open(user);
-    await waitForNonBlankCanvas(late.page, { timeoutMs: 20000 });
-    await waitImage(late);
+    await waitImage(late, "late-joiner");
     const replayDir = path.join(context.config.reportDir,"artifacts","apg-replay");
     const replay = await compareCanvasPages(b.page,late.page,{threshold:0.012,diffPath:path.join(replayDir,"diff.png")});
     if (replay.diffRatio > replay.passThreshold) {

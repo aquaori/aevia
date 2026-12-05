@@ -10,7 +10,7 @@ const main = async () => {
 	const browser = await selectedBrowserType().launch({ headless: true, ...(selectedBrowser() === "chromium" ? resolveChromiumLaunchOptions() : {}) });
 	try {
 		const page = await browser.newPage();
-		await page.setContent('<style>body{margin:0}canvas{display:block}</style><canvas width="100" height="100"></canvas>');
+		await page.setContent('<style>body{margin:0}canvas{display:block}</style><canvas data-testid="room-canvas" width="100" height="100"></canvas>');
 		await page.evaluate(() => { const ctx = document.querySelector("canvas")!.getContext("2d")!; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 100, 100); });
 		const region = { x: 0, y: 0, width: 100, height: 100 };
 		await waitForCanvasRegionBlank(page, region, 1000);
@@ -29,13 +29,24 @@ const main = async () => {
 		const stability = await page.evaluate(() => (window as unknown as { __externalRoomRenderMeasurement: Promise<{ visuallyStableMs: number; stabilityConfirmedMs: number }> }).__externalRoomRenderMeasurement);
 		checks.push({ id: "staged-render", passed: stability.visuallyStableMs >= 200 && stability.stabilityConfirmedMs - stability.visuallyStableMs >= 500 });
 		const peer = await browser.newPage();
-		await peer.setContent('<style>body{margin:0}canvas{display:block}</style><canvas width="100" height="100"></canvas><div style="position:fixed;inset:0;background:blue">Other controls</div>');
+		await peer.setContent('<style>body{margin:0}canvas{display:block}</style><canvas data-testid="room-canvas" width="100" height="100"></canvas><div style="position:fixed;inset:0;background:blue">Other controls</div>');
 		await peer.evaluate(() => {
 			const ctx = document.querySelector("canvas")!.getContext("2d")!;
 			ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 100, 100);
 			ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 10, 10); ctx.fillRect(20, 20, 10, 10);
 		});
 		await page.evaluate(() => { const overlay = document.createElement("div"); overlay.style.cssText = "position:fixed;inset:0;background:red"; overlay.textContent = "Plugin panel"; document.body.append(overlay); });
+		await page.evaluate(() => {
+			const board = document.querySelector<HTMLCanvasElement>('[data-testid="room-canvas"]')!;
+			board.style.position = "absolute";
+			board.style.zIndex = "5";
+			const layer = document.createElement("div");
+			layer.style.cssText = "position:absolute;inset:0;z-index:15;pointer-events:none";
+			layer.append(document.createElement("canvas"));
+			document.body.append(layer);
+		});
+		const markedSample = await captureCanvasSample(page, region, { sampleSize: 100 });
+		checks.push({ id: "canvas-layer-selection", passed: markedSample.nonBlankRatio === 0.02 });
 		const same = await compareCanvasPages(page, peer, { threshold: 0.001 });
 		checks.push({ id: "canvas-ui-isolation", passed: same.diffRatio === 0 });
 		await peer.evaluate(() => { const ctx = document.querySelector("canvas")!.getContext("2d")!; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 100, 100); });

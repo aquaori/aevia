@@ -120,9 +120,9 @@
 				}
 			} else if (responseError.response?.data?.msg === "Room does not exist") {
 				toast.error("房间不存在");
+			} else {
+				console.error("Error joining room: ", responseError.response?.data?.msg || "未知错误");
 			}
-			console.error("Error joining room: ", responseError.response?.data?.msg || "未知错误");
-			return;
 		} finally {
 			isLoading.value = false;
 		}

@@ -257,7 +257,7 @@ npx tsx tests/run-system.ts --profile=single --only=case:apg-official-business -
 (`tests/run-system.ts:1639`). The case is registered as optional in
 `apps/frontend/tests/e2e/external/suites.ts`; the Lab fixture in `tests/lab/apg-fixture.ts`
 builds the CLI, generates a throwaway key, writes `trust.json`, and installs/enables the
-six official plugins with `APG_TRUST_POLICY=require-signed`. Set `AEVIA_TEST_APG=off`
+all official plugin directories with `APG_TRUST_POLICY=require-signed`. Set `AEVIA_TEST_APG=off`
 only to skip fixture provisioning for unrelated cases.
 
 This case passed on 2026-11-28 in Lab run
@@ -267,8 +267,8 @@ and what it does not.
 ## Adding a new official plugin
 
 1. Create `plugins/official/<name>/manifest.json` (and `main.js`, `assets/` if needed).
-2. If it is executable, add the directory name to `OFFICIAL_APG_IDS` in
-   `tests/lab/apg-fixture.ts` so the Lab fixture packs, signs, installs and enables it.
+2. Add command contract checks for executable packages. The Lab fixture packs, signs,
+   installs and enables every official plugin directory.
 3. If it needs a new E2E assertion, extend
    `apps/frontend/tests/e2e/external/apg-business.ts` or the case definition in
    `tests/catalog/external-cases.ts`; do not weaken existing thresholds.

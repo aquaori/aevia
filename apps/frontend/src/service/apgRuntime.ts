@@ -216,7 +216,14 @@ export function createApgRuntime(host: ApgHost, connect: () => Connection = crea
     entry.busy = true;
     try {
       if (!entry.connection) {
-        if ([...entries.values()].filter(e => e.connection).length >= 8) throw new Error("APG active worker limit");
+        const connected = [...entries.values()].filter(e => e.connection);
+        if (connected.length >= 8) {
+          const idle = connected.find(e => !e.busy);
+          if (!idle?.connection) throw new Error("APG active worker limit");
+          // Release a settled sandbox without revoking host effects such as timers.
+          idle.connection.dispose();
+          idle.connection = undefined;
+        }
         entry.connection = connect();
         const activation = await entry.connection.invoke({ phase: "activate" }, entry.plugin.program);
         if (activation !== "[]" || !stillActive()) throw new Error("APG invalid activation or revoked context");

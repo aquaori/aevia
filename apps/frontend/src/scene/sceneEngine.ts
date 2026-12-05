@@ -13,8 +13,8 @@ const PREFIX_ADVANCE_TAIL_LIMIT = 1024;
 const EMPTY_ELEMENT_SET = new Set<string>();
 
 interface SettledPrefixCache {
-	canvas: OffscreenCanvas;
-	ctx: OffscreenCanvasRenderingContext2D;
+	canvas: DrawingContext["canvas"];
+	ctx: DrawingContext;
 	pixelWidth: number;
 	pixelHeight: number;
 	logicalWidth: number;
@@ -24,8 +24,8 @@ interface SettledPrefixCache {
 }
 
 interface PendingPrefixRebuild {
-	canvas: OffscreenCanvas;
-	ctx: OffscreenCanvasRenderingContext2D;
+	canvas: DrawingContext["canvas"];
+	ctx: DrawingContext;
 	pixelWidth: number;
 	pixelHeight: number;
 	logicalWidth: number;
@@ -429,15 +429,22 @@ export class SceneEngine extends SceneCore {
 	}
 
 	private ensurePrefixCacheTarget(pixelWidth: number, pixelHeight: number) {
-		if (typeof OffscreenCanvas === "undefined" || pixelWidth <= 0 || pixelHeight <= 0) return null;
-		let canvas = this.prefixCache?.canvas ?? null;
+		if (pixelWidth <= 0 || pixelHeight <= 0) return null;
 		let cacheCtx = this.prefixCache?.ctx ?? null;
-		if (!canvas || canvas.width !== pixelWidth || canvas.height !== pixelHeight || !cacheCtx) {
-			canvas = new OffscreenCanvas(pixelWidth, pixelHeight);
-			cacheCtx = canvas.getContext("2d");
+		if (!cacheCtx || cacheCtx.canvas.width !== pixelWidth || cacheCtx.canvas.height !== pixelHeight) {
+			if (typeof OffscreenCanvas !== "undefined") {
+				cacheCtx = new OffscreenCanvas(pixelWidth, pixelHeight).getContext("2d");
+			} else if (typeof document !== "undefined") {
+				const canvas = document.createElement("canvas");
+				canvas.width = pixelWidth;
+				canvas.height = pixelHeight;
+				cacheCtx = canvas.getContext("2d");
+			} else {
+				return null;
+			}
 		}
 		if (!cacheCtx || typeof cacheCtx.drawImage !== "function") return null;
-		return { canvas, ctx: cacheCtx };
+		return { canvas: cacheCtx.canvas, ctx: cacheCtx };
 	}
 
 	private capturePrefixCacheFromCanvas(

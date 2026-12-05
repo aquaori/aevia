@@ -778,6 +778,7 @@
 					</transition>
 					<button
 						@click="props.toggleMenu('more')"
+						:aria-expanded="props.activeMenu === 'more'"
 						class="p-2 hmd:p-3 cursor-pointer rounded-xl active:scale-95 transition-all"
 						:class="
 							props.activeMenu === 'more'

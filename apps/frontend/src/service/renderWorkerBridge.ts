@@ -186,6 +186,7 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 	let pendingMainCanvasRafId: number | null = null;
 	let pendingIncrementFlushScheduled = false;
 	let streamedInitPoints: FlatPoint[] = [];
+	let fallbackInitCommitted = false;
 	const pendingRequests = new Map<string, (points: FlatPoint[]) => void>();
 	const pendingInitBarriers = new Map<string, (valid: boolean) => void>();
 	let initBarrierId = 0;
@@ -487,7 +488,7 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 			}
 
 			if (type === "init-render-points-decoded") {
-				if (event.data.epoch !== sceneEpoch) return;
+				if (event.data.epoch !== sceneEpoch || fallbackInitCommitted) return;
 				const decodedPoints = (event.data.points as FlatPoint[]) ?? [];
 				if (decodedPoints.length === 0) return;
 				streamedInitPoints.push(...decodedPoints);
@@ -561,6 +562,7 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 		renderedSceneOperations.clear();
 		settlePendingRequests();
 		streamedInitPoints = [];
+		fallbackInitCommitted = false;
 		cancelPendingMainCanvasRequest();
 		flushIncrementalCommands();
 		cancelPendingIncrementFlush();
@@ -699,6 +701,11 @@ export const createRenderWorkerBridge = (options: RenderWorkerBridgeOptions) => 
 
 	const setInitSceneOperations = (commands: Command[], pageId: number) => {
 		if (!worker) return;
+		if (!offscreenEnabled) {
+			// The command snapshot replaces the point-only preview on the main canvas.
+			fallbackInitCommitted = true;
+			cancelPendingMainCanvasRequest();
+		}
 		flushIncrementalCommands();
 		const prepared: Command[] = [];
 		for (const command of commands) {

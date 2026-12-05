@@ -32,8 +32,8 @@ func (a *Actor) isRoomOwner(client ClientInfo) bool {
 	if !client.Account || a.store == nil {
 		return false
 	}
-	role, ok, err := a.store.MemberRole(context.Background(), a.roomID, client.UserID)
-	return err == nil && ok && role == "owner"
+	role, banned, err := a.store.MemberRole(context.Background(), a.roomID, client.UserID)
+	return err == nil && !banned && role == "owner"
 }
 
 func (a *Actor) isAuthorizedToStop(session map[string]any, client ClientInfo) bool {
@@ -137,15 +137,17 @@ func (a *Actor) handleApgEphemeral(client ClientInfo, raw map[string]any) {
 		a.ephemeral.spotlight = cloneAnyMap(payload)
 
 	case "spotlight-clear":
-		if a.ephemeral.spotlightOwnerID == client.UserID || a.isRoomOwner(client) {
-			a.ephemeral.spotlightOwnerID = ""
-			a.ephemeral.spotlight = nil
+		if a.ephemeral.spotlightOwnerID != client.UserID && !a.isRoomOwner(client) {
+			return
 		}
+		a.ephemeral.spotlightOwnerID = ""
+		a.ephemeral.spotlight = nil
 
 	case "room-plugin-policy":
-		if a.isRoomOwner(client) {
-			a.ephemeral.pluginPolicy = cloneAnyMap(payload)
+		if !a.isRoomOwner(client) {
+			return
 		}
+		a.ephemeral.pluginPolicy = cloneAnyMap(payload)
 
 	case "cursor-chat":
 		if text, _ := payload["text"].(string); text != "" && len(a.ephemeral.commentPins) < 200 {

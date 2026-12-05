@@ -122,15 +122,38 @@ describe("APG isolated guest",()=>{
   });
   it("refuses a ninth concurrent worker instead of silently dropping one",async()=>{
     const host: ApgHost={contextKey:()=>"room:0",canEdit:()=>true,readScene:async()=>null,mutate:()=>{},preview:()=>{}};
-    let opened=0;
-    const runtime=createApgRuntime(host,()=>{opened++;return {async invoke(){return "[]";},dispose(){}};});
+    const releases: Array<() => void> = [];
+    let opened = 0;
+    let closed = 0;
+    const runtime = createApgRuntime(host, () => {
+      opened++;
+      return {
+        async invoke(invocation) {
+          if (invocation.phase === "command") {
+            await new Promise<void>(resolve => releases.push(resolve));
+          }
+          return "[]";
+        },
+        dispose() { closed++; },
+      };
+    });
     const plugins: ApgCatalogPlugin[]=Array.from({length:9},(_,i)=>({...plugin,manifest:{...plugin.manifest,id:"test.plugin"+i}}));
     try {
       runtime.reconcile({version:1,plugins});
-      for(let i=0;i<8;i++) await runtime.run("test.plugin"+i,"run");
+      const pending = plugins.slice(0, 8).map(item => runtime.run(item.manifest.id, "run"));
+      await expect(runtime.run("test.plugin8", "run")).rejects.toThrow("APG active worker limit");
       expect(opened).toBe(8);
-      await expect(runtime.run("test.plugin8","run")).rejects.toThrow("APG active worker limit");
-      expect(opened).toBe(8);
+      expect(closed).toBe(0);
+      await vi.waitFor(() => expect(releases).toHaveLength(8));
+      releases.splice(0).forEach(resolve => resolve());
+      await Promise.all(pending);
+
+      const next = runtime.run("test.plugin8", "run");
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      releases.pop()!();
+      await next;
+      expect(opened).toBe(9);
+      expect(closed).toBe(1);
     } finally {runtime.dispose();}
   });
   it("runs a real guest with a mock host and disposes on revocation",async()=>{

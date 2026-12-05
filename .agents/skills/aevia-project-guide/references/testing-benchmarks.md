@@ -37,6 +37,10 @@ Frontend:
 
 ## External E2E Harness
 
+- Target the explicit room canvas marker. The room has separate ink, cursor, APG and transition canvases in different stacking contexts. Keep full UI screenshots available for obstruction diagnostics.
+- The Lab fixture discovers official APG package directories and installs their signed manifests. Interactive official packages also have QuickJS command contracts and managed Playwright cases for entry, overlays, activities and studio behavior.
+- Compare successful managed runs with `npx tsx tests/report/coverage-diff.ts <baseline-run-dir> <candidate-run-dir>`. Use a clean baseline checkout and run the comparison from the candidate checkout whose source matches its manifest. The report includes TS totals and changed executable lines, plus deduplicated Go coverage by package.
+
 Important files:
 
 - `external/runner.ts`: main entry; launches the selected Playwright browser, dispatches suites, writes reports, applies legacy regression rules, and attaches run/source identity.
