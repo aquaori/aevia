@@ -309,6 +309,17 @@ Implemented surfaces: seven packaged official plugins under `plugins/official/` 
 | `aevia.shape-template` | system | `Insert Card` command reading `assets/card.json`, `scene.write` + `ui.preview` | yes |
 | `aevia.shared-counter` | system | `Increment Counter` / `Read Counter`, `storage.shared` + `ui.preview` | yes |
 | `aevia.scene-export` | user | `Export Scene` command, `scene.read` + `ui.download` + `ui.preview`, browser download of inert JSON text | yes |
+| `aevia.cursor-reactions` | user | `realtime.ephemeral` + `ui.preview`, continuous emoji spray brush | yes |
+| `aevia.cursor-chat` | user | `realtime.ephemeral`, Figma-style pinned canvas comment bubbles | yes |
+| `aevia.laser-pointer` | system | `realtime.ephemeral` + `ui.preview`, rainbow laser trail | yes |
+| `aevia.spotlight` | system | `realtime.ephemeral` + `ui.preview`, room-exclusive spotlight ring | yes |
+| `aevia.studio-timer` | system | `realtime.ephemeral`, hanging studio countdown timer | yes |
+| `aevia.dot-voting` | system | `realtime.ephemeral`, canvas dot-voting session | yes |
+| `aevia.poll-voting` | system | `realtime.ephemeral`, blind-until-voted multi-option room poll | yes |
+| `aevia.studio-export` | user | `ui.download`, interactive Export Studio modal (raw/styled preview, crop, multi-page ZIP) | yes |
+| `aevia.board-templates` | system | `scene.write` + `ui.preview`, one-click SWOT / Kanban / KPT / Architecture native scene templates | yes |
+| `aevia.blueprint-guides` | user | `realtime.ephemeral` + `ui.preview`, composition grids, draggable H/V guides, and redline distance ruler | yes |
+| `aevia.snapshot-compare` | user | `realtime.ephemeral` + `ui.preview`, capture canvas snapshot and drag live Before/After compare curtain | yes |
 
 All seven go through the real CLI (pack → sign → verify → install → enable) and the real
 catalog/runtime/broker/native-operation path. There is no hard-coded plugin-id special case

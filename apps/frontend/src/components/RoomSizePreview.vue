@@ -23,19 +23,18 @@
 			class="fixed inset-0 pointer-events-none z-80 flex items-center justify-center"
 		>
 			<div
-				class="bg-white/80 backdrop-blur-md rounded-3xl p-6 shadow-2xl border border-white/50 flex flex-col items-center gap-4"
+				class="relative af-room-popover af-room-ribbon-bar rounded-3xl p-6 flex flex-col items-center gap-4"
 			>
 				<div
-					class="rounded-full shadow-inner border border-slate-200 transition-all duration-75"
+					class="rounded-full shadow-inner border border-slate-200/80 transition-all duration-75"
 					:style="{
 						width: props.currentSize + 'px',
 						height: props.currentSize + 'px',
 						backgroundColor: props.currentTool === 'eraser' ? '#cbd5e1' : props.currentColor,
 					}"
 				></div>
-				<div class="text-slate-500 font-bold font-mono text-lg">{{ props.currentSize }}px</div>
+				<div class="text-slate-600 font-bold font-mono text-lg tabular-nums">{{ props.currentSize }}px</div>
 			</div>
 		</div>
 	</transition>
 </template>
-

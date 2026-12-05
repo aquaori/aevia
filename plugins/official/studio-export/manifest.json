@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.studio-export",
+  "name": "画布导出工坊",
+  "version": "1.0.0",
+  "scope": "user",
+  "main": "main.js",
+  "permissions": [
+    "ui.download"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-export-studio",
+        "label": "打开画布导出工坊"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "export-studio-menu",
+        "label": "画布导出工坊",
+        "description": "实时预览、区域框选、多格式与多页打包",
+        "placement": "header-menu",
+        "kind": "command",
+        "icon": "download",
+        "command": "open-export-studio"
+      }
+    ]
+  }
+}

@@ -18,6 +18,7 @@ import {
 } from "@collaborative-whiteboard/shared";
 import { builtinToolRegistry } from "../scene/toolRegistry";
 import { stickerAssetByValue } from "../scene/stickerAssets";
+import { recognizeHandDrawnShape, type RecognizedShape } from "../utils/shapeRecognizer";
 import { SceneEngine } from "../scene/sceneEngine";
 import { splitGraphemes } from "../scene/graphemes";
 import {
@@ -88,7 +89,7 @@ interface RoomPointerControllerOptions {
 	productPreview: Ref<ProductPreviewState | null>;
 	canvasCursor: Ref<string>;
 	transformAnim: Ref<TransformAnimState | null>;
-	activeMenu: Ref<"pen" | "eraser" | "color" | "more" | null>;
+	activeMenu: Ref<"pen" | "eraser" | "color" | "more" | "plugins" | null>;
 	commands: Ref<Command[]>;
 	commandMap: Map<string, Command>;
 	lastXRef: Ref<number>;
@@ -108,7 +109,7 @@ interface RoomPointerControllerOptions {
 	finishIncrementalCommand?: (cmd: Command) => void;
 	isOffscreenMainCanvas?: () => boolean;
 	syncCommandState?: (cmd: Command) => void;
-	waitForSceneOperationRender?: (opId: string) => Promise<void>;
+	waitForSceneOperationRender?: (opId: string, timeoutMs?: number) => Promise<void>;
 	send: (type: string, data: unknown) => boolean;
 	pushCommand: (cmdPartial: Partial<Command>) =>
 		| { ok: boolean; error?: string; command?: Command }
@@ -126,6 +127,7 @@ interface RoomPointerControllerOptions {
 		kind: "text" | "sticky";
 		elementId: string;
 		box: aabbBox;
+		isExisting?: boolean;
 		initialText?: string;
 		textLayout?: SceneElementDescriptor["textLayout"];
 		matrix?: AffineMatrix;
@@ -136,6 +138,8 @@ interface RoomPointerControllerOptions {
 		onRemoteText?: () => string | null;
 		onBoxChange?: (box: aabbBox) => boolean;
 	}) => Promise<string | null>;
+	editingStickyId?: Ref<string | null>;
+	snapToShape?: Ref<boolean>;
 	getCommandBoundingBox: (cmd: Command) => aabbBox | null;
 	getGroupBoundingBox: (
 		cmdIds: Set<string>,
@@ -158,6 +162,206 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 	let pendingCommandUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 	const strokeInputSampler = createStrokeInputSampler();
 	let productGestureStart: { x: number; y: number } | null = null;
+	const activeDownPointers = new Set<number>();
+	let shapeEditGestureActive = false;
+	let holdSnapTimer: ReturnType<typeof setTimeout> | null = null;
+	let holdSnapAnchor: { x: number; y: number } | null = null;
+	let snappedShapeResult: RecognizedShape | null = null;
+	let snappedSourceCmdId: string | null = null;
+
+	const clearHoldSnapTimer = () => {
+		if (holdSnapTimer) {
+			clearTimeout(holdSnapTimer);
+			holdSnapTimer = null;
+		}
+	};
+
+	const triggerHoldSnap = () => {
+		holdSnapTimer = null;
+		if (!options.isDrawing.value || !options.currentDrawingId.value || snappedShapeResult) return;
+		if (!options.snapToShape?.value) return;
+		if (options.currentTool.value !== "pen" && options.currentTool.value !== "pencil") return;
+		const pts = options.pointerHotState.currentPathPoints;
+		if (pts.length < 6 || !canvasRef.value) return;
+		const rect = canvasRef.value.getBoundingClientRect();
+		const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 16 / 9;
+		const recognized = recognizeHandDrawnShape(pts, aspect);
+		if (!recognized) return;
+
+		const sourceId = options.currentDrawingId.value;
+		snappedShapeResult = recognized;
+		snappedSourceCmdId = sourceId;
+		// Hide the rough freehand stroke immediately and preview the snapped geometric shape
+		pushSceneHistoryToggle(sourceId, sourceId, false);
+		options.productPreview.value = {
+			tool: recognized.kind,
+			start: { ...recognized.start },
+			end: { ...recognized.end },
+			points: [],
+		};
+		options.renderCanvas();
+	};
+
+	const scheduleHoldSnap = (x: number, y: number) => {
+		if (!options.snapToShape?.value || snappedShapeResult) return;
+		if (options.currentTool.value !== "pen" && options.currentTool.value !== "pencil") return;
+		if (holdSnapAnchor && Math.hypot(x - holdSnapAnchor.x, y - holdSnapAnchor.y) < 6) return;
+		holdSnapAnchor = { x, y };
+		clearHoldSnapTimer();
+		holdSnapTimer = setTimeout(triggerHoldSnap, 420);
+	};
+
+	const tidySelectedElements = (mode: "grid" | "byColor" = "grid") => {
+		const ids = Array.from(options.selectedCommandIds.value);
+		if (ids.length < 2) return false;
+
+		const items: Array<{ id: string; box: aabbBox; colorKey: string }> = [];
+		for (const id of ids) {
+			const scene = buildSingleElementScene(id);
+			const box = scene.getElementBounds(id);
+			if (!box) continue;
+			const editorState = scene.getTextEditorState(id);
+			const colorKey = (editorState?.descriptor.style.fillColor || editorState?.descriptor.style.color || "#fff7cc").toLowerCase();
+			items.push({ id, box, colorKey });
+		}
+		if (items.length < 2) return false;
+
+		const originX = Math.min(...items.map((item) => item.box.minX));
+		const originY = Math.min(...items.map((item) => item.box.minY));
+		const gapX = 0.018;
+		const gapY = 0.024;
+		const targets: Array<{ elementId: string; deltaMatrix: [number, number, number, number, number, number] }> = [];
+
+		let unionBox: aabbBox | null = null;
+		const includeBox = (b: aabbBox) => {
+			if (!unionBox) {
+				unionBox = { ...b };
+			} else {
+				const minX = Math.min(unionBox.minX, b.minX);
+				const minY = Math.min(unionBox.minY, b.minY);
+				const maxX = Math.max(unionBox.maxX, b.maxX);
+				const maxY = Math.max(unionBox.maxY, b.maxY);
+				unionBox = { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+			}
+		};
+
+		if (mode === "byColor") {
+			const groups = new Map<string, typeof items>();
+			for (const item of items) {
+				const list = groups.get(item.colorKey) ?? [];
+				list.push(item);
+				groups.set(item.colorKey, list);
+			}
+			let cursorX = originX;
+			for (const group of groups.values()) {
+				group.sort((a, b) => a.box.minY - b.box.minY || a.box.minX - b.box.minX);
+				let cursorY = originY;
+				let colWidth = 0;
+				for (const item of group) {
+					const dx = cursorX - item.box.minX;
+					const dy = cursorY - item.box.minY;
+					targets.push({ elementId: item.id, deltaMatrix: [1, 0, 0, 1, dx, dy] });
+					includeBox({
+						minX: cursorX,
+						minY: cursorY,
+						maxX: cursorX + item.box.width,
+						maxY: cursorY + item.box.height,
+						width: item.box.width,
+						height: item.box.height,
+					});
+					cursorY += item.box.height + gapY;
+					colWidth = Math.max(colWidth, item.box.width);
+				}
+				cursorX += colWidth + gapX * 1.4;
+			}
+		} else {
+			items.sort((a, b) => (Math.abs(a.box.minY - b.box.minY) > 0.04 ? a.box.minY - b.box.minY : a.box.minX - b.box.minX));
+			const cols = Math.max(2, Math.ceil(Math.sqrt(items.length)));
+			const maxW = Math.max(...items.map((item) => item.box.width));
+			const maxH = Math.max(...items.map((item) => item.box.height));
+			items.forEach((item, index) => {
+				const col = index % cols;
+				const row = Math.floor(index / cols);
+				const targetX = originX + col * (maxW + gapX);
+				const targetY = originY + row * (maxH + gapY);
+				const dx = targetX - item.box.minX;
+				const dy = targetY - item.box.minY;
+				targets.push({ elementId: item.id, deltaMatrix: [1, 0, 0, 1, dx, dy] });
+				includeBox({
+					minX: targetX,
+					minY: targetY,
+					maxX: targetX + item.box.width,
+					maxY: targetY + item.box.height,
+					width: item.box.width,
+					height: item.box.height,
+				});
+			});
+		}
+
+		const opId = uuidv4();
+		const lamport = useLamportStore().getNextLamport();
+		const result = options.pushCommand({
+			id: opId,
+			type: "scene-op",
+			timestamp: Date.now(),
+			userId: options.userId.value,
+			roomId: normalizedRoomId(),
+			pageId: options.currentPageId.value,
+			isDeleted: false,
+			lamport,
+			box: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
+			schemaVersion: SCENE_SCHEMA_VERSION,
+			sceneOperation: {
+				schemaVersion: SCENE_SCHEMA_VERSION,
+				opId,
+				elementId: targets[0]!.elementId,
+				actorId: options.userId.value,
+				roomId: normalizedRoomId(),
+				pageId: options.currentPageId.value,
+				lamport,
+				historyGroupId: opId,
+				kind: "element.transform",
+				payload: { targets },
+			},
+		});
+		if (result?.ok) {
+			options.selectedSceneBounds.value = unionBox;
+			options.renderCanvas();
+			return true;
+		}
+		return false;
+	};
+
+	const buildSingleElementScene = (elementId: string) => {
+		const historyGroups = new Set<string>();
+		const relevant: Command[] = [];
+		const toggles: Command[] = [];
+		for (const command of options.commands.value) {
+			if (command.type !== "scene-op" || !command.sceneOperation) continue;
+			const op = command.sceneOperation;
+			if (op.kind === "history.toggle") {
+				toggles.push(command);
+				continue;
+			}
+			const matches =
+				op.kind === "element.transform" || op.kind === "element.erase"
+					? op.payload.targets.some((target) => target.elementId === elementId)
+					: op.kind === "element.delete"
+						? op.payload.elementIds.includes(elementId)
+						: op.elementId === elementId;
+			if (matches) {
+				relevant.push(command);
+				if (op.historyGroupId) historyGroups.add(op.historyGroupId);
+			}
+		}
+		for (const toggle of toggles) {
+			const groupId = toggle.sceneOperation?.kind === "history.toggle" ? toggle.sceneOperation.payload.targetHistoryGroupId : "";
+			if (historyGroups.has(groupId)) relevant.push(toggle);
+		}
+		const scene = new SceneEngine();
+		scene.rebuildFromCommands(relevant, options.currentPageId.value);
+		return scene;
+	};
 	let currentStrokeSourceIndex = 0;
 	let eraseHistoryGroupId: string | null = null;
 	let eraseProcessedPointCount = 0;
@@ -264,7 +468,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 				historyGroups.add(elementId);
 			}
 			const now = performance.now();
-			if (now - lastInputAt > 750) historyGroupId = uuidv4();
+			if (existing && now - lastInputAt > 750) historyGroupId = uuidv4();
 			let commonPrefix = 0;
 			while (
 				commonPrefix < currentCharacters.length &&
@@ -301,62 +505,74 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 				currentCharacters = nextCharacters;
 				historyGroups.add(historyGroupId);
 				lastInputAt = now;
-				if (reason === "ime") historyGroupId = uuidv4();
+				if (existing && reason === "ime") historyGroupId = uuidv4();
 			}
 		};
 		options.productPreview.value = null;
 		options.isDrawing.value = false;
-		const text = await options.requestTextInput({
-			kind: descriptor.elementKind === "sticky" ? "sticky" : "text",
-			elementId,
-			box: descriptor.box!,
-			initialText: characters.map((character) => character.grapheme).join(""),
-			initialStyle: draftStyle,
-			textLayout: descriptor.textLayout,
-			matrix,
-			onChange: applyText,
-			onStyleChange: (style) => {
-				draftStyle = { ...draftStyle, ...style };
-				if (created) {
-					const groupId = uuidv4();
-					if (pushSceneStyle(elementId, style, groupId)?.ok) {
-						historyGroups.add(groupId);
-						createdStyle = { ...draftStyle };
+		const isSticky = descriptor.elementKind === "sticky";
+		if (isSticky && options.editingStickyId) {
+			options.editingStickyId.value = elementId;
+			options.renderCanvas();
+		}
+		try {
+			const text = await options.requestTextInput({
+				kind: isSticky ? "sticky" : "text",
+				elementId,
+				box: descriptor.box!,
+				isExisting: existing,
+				initialText: characters.map((character) => character.grapheme).join(""),
+				initialStyle: draftStyle,
+				textLayout: descriptor.textLayout,
+				matrix,
+				onChange: applyText,
+				onStyleChange: (style) => {
+					draftStyle = { ...draftStyle, ...style };
+					if (created) {
+						const groupId = existing ? uuidv4() : elementId;
+						if (pushSceneStyle(elementId, style, groupId)?.ok) {
+							historyGroups.add(groupId);
+							createdStyle = { ...draftStyle };
+						}
 					}
-				}
-			},
-			onBoxChange: (nextBox) => {
-				if (!created) {
+				},
+				onBoxChange: (nextBox) => {
+					if (!created) {
+						descriptor.box = { ...nextBox };
+						return true;
+					}
+					const groupId = existing ? uuidv4() : elementId;
+					const result = pushSceneStyle(elementId, {}, groupId, nextBox);
+					if (!result?.ok) return false;
 					descriptor.box = { ...nextBox };
+					historyGroups.add(groupId);
+					if (existing) historyGroupId = uuidv4();
 					return true;
+				},
+				onGroupBoundary: () => {
+					if (existing) historyGroupId = uuidv4();
+					lastInputAt = performance.now();
+				},
+				onRemoteText: () => {
+					const scene = buildSingleElementScene(elementId);
+					const state = scene.getTextEditorState(elementId);
+					if (!state) return null;
+					currentCharacters = state.characters;
+					return currentCharacters.map((character) => character.grapheme).join("");
+				},
+			});
+			if (text === null) {
+				for (const groupId of historyGroups) pushSceneHistoryToggle(elementId, groupId, false);
+			} else {
+				applyText(text, "input");
+				if (created && JSON.stringify(draftStyle) !== JSON.stringify(createdStyle)) {
+					pushSceneStyle(elementId, draftStyle, existing ? uuidv4() : elementId);
 				}
-				const groupId = uuidv4();
-				const result = pushSceneStyle(elementId, {}, groupId, nextBox);
-				if (!result?.ok) return false;
-				descriptor.box = { ...nextBox };
-				historyGroups.add(groupId);
-				historyGroupId = uuidv4();
-				return true;
-			},
-			onGroupBoundary: () => {
-				historyGroupId = uuidv4();
-				lastInputAt = performance.now();
-			},
-			onRemoteText: () => {
-				const scene = new SceneEngine();
-				scene.rebuildFromCommands(options.commands.value, options.currentPageId.value);
-				const state = scene.getTextEditorState(elementId);
-				if (!state) return null;
-				currentCharacters = state.characters;
-				return currentCharacters.map((character) => character.grapheme).join("");
-			},
-		});
-		if (text === null) {
-			for (const groupId of historyGroups) pushSceneHistoryToggle(elementId, groupId, false);
-		} else {
-			applyText(text, "input");
-			if (created && JSON.stringify(draftStyle) !== JSON.stringify(createdStyle)) {
-				pushSceneStyle(elementId, draftStyle, existing ? uuidv4() : elementId);
+			}
+		} finally {
+			if (isSticky && options.editingStickyId && options.editingStickyId.value === elementId) {
+				options.editingStickyId.value = null;
+				options.renderCanvas();
 			}
 		}
 		if (!created) descriptor.text = "";
@@ -366,8 +582,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		const rect = canvasRef.value.getBoundingClientRect();
 		const hit = await options.hitTestScene(event.clientX - rect.left, event.clientY - rect.top);
 		if (!hit.elementId) return;
-		const scene = new SceneEngine();
-		scene.rebuildFromCommands(options.commands.value, options.currentPageId.value);
+		const scene = buildSingleElementScene(hit.elementId);
 		const state = scene.getTextEditorState(hit.elementId);
 		if (!state) return;
 		options.selectedCommandIds.value = new Set();
@@ -479,7 +694,34 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		});
 	};
 
+	let lastEraseFlushAt = 0;
+	let eraseFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const scheduleEraserFlush = () => {
+		const now = performance.now();
+		const elapsed = now - lastEraseFlushAt;
+		if (elapsed >= 32) {
+			lastEraseFlushAt = now;
+			if (eraseFlushTimer) {
+				clearTimeout(eraseFlushTimer);
+				eraseFlushTimer = null;
+			}
+			void flushEraserTargets();
+			return;
+		}
+		if (eraseFlushTimer) return;
+		eraseFlushTimer = setTimeout(() => {
+			eraseFlushTimer = null;
+			lastEraseFlushAt = performance.now();
+			void flushEraserTargets();
+		}, 32 - elapsed);
+	};
+
 	const flushEraserTargets = () => {
+		if (eraseFlushTimer) {
+			clearTimeout(eraseFlushTimer);
+			eraseFlushTimer = null;
+		}
 		eraseFlushRequested = true;
 		if (eraseFlushPromise) return eraseFlushPromise;
 		eraseFlushPromise = (async () => {
@@ -720,6 +962,8 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		if (
 			!options.currentDrawingId.value ||
 			options.currentTool.value === "cursor" ||
+			builtinToolRegistry.get(options.currentTool.value)?.inputMode !== "freehand" ||
+			productGestureStart !== null ||
 			!canvasRef.value
 		) {
 			return;
@@ -883,6 +1127,10 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 	};
 
 	const startDrawing = async (e: PointerEvent) => {
+		if (options.activeMenu.value !== null) {
+			options.activeMenu.value = null;
+			return;
+		}
 		if (options.canUseTool && !options.canUseTool(options.currentTool.value)) return;
 		if (!canvasRef.value) return;
 		if (options.isDrawing.value) return;
@@ -892,6 +1140,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		}
 
 		if (options.currentTool.value === "cursor") {
+			activeDownPointers.add(e.pointerId);
 			options.previewTransform.value = null;
 			const coordinates = options.interactionController.getCoordinates(canvasRef.value, e);
 			const sceneHit = await options.hitTestScene(coordinates.x, coordinates.y);
@@ -911,18 +1160,53 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 				selectedSceneBounds: options.selectedSceneBounds.value,
 			});
 
+			// If pointerup already arrived while awaiting hitTestScene (common on quick clicks / double-clicks),
+			// apply selection cleanly without locking isDrawing / grabbing cursor / pointer capture.
+			if (!activeDownPointers.has(e.pointerId)) {
+				if (cursorAction.mode === "dragging" || cursorAction.mode === "resizing" || cursorAction.mode === "rotating") {
+					options.selectedCommandIds.value = new Set(cursorAction.selectedIds);
+					options.selectedSceneBounds.value = cursorAction.groupBox;
+				} else {
+					options.selectedCommandIds.value.clear();
+					options.selectedSceneBounds.value = null;
+				}
+				options.activeTransformHandle.value = null;
+				options.interactionMode.value = "none";
+				options.canvasCursor.value = "default";
+				return;
+			}
+
 			options.activeTransformHandle.value = cursorAction.handle as HandleType;
 			options.interactionMode.value = cursorAction.mode;
 			options.selectedSceneBounds.value = cursorAction.groupBox;
 			if (cursorAction.mode === "rotating") options.canvasCursor.value = "grabbing";
 			else if (cursorAction.mode === "dragging") options.canvasCursor.value = "grabbing";
 
-			(e.target as HTMLElement).setPointerCapture(e.pointerId);
+			if (e.target && typeof (e.target as HTMLElement).setPointerCapture === "function") {
+				try {
+					(e.target as HTMLElement).setPointerCapture(e.pointerId);
+				} catch {
+					// Pointer may have been released between frames
+				}
+			}
 			options.isDrawing.value = true;
 			options.activePointerId.value = e.pointerId;
 
 			if (cursorAction.mode === "dragging" || cursorAction.mode === "resizing" || cursorAction.mode === "rotating") {
 				await options.hydrateCommandPoints?.(cursorAction.selectedIds);
+				if (!activeDownPointers.has(e.pointerId)) {
+					options.selectedCommandIds.value = new Set(cursorAction.selectedIds);
+					options.selectedSceneBounds.value = cursorAction.groupBox;
+					options.isDrawing.value = false;
+					options.activePointerId.value = null;
+					options.activeTransformHandle.value = null;
+					options.interactionMode.value = "none";
+					options.canvasCursor.value = "default";
+					if (e.target && (e.target as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+						(e.target as HTMLElement).releasePointerCapture(e.pointerId);
+					}
+					return;
+				}
 				const hydratedInitialCmdsState = new Map<string, Point[]>();
 				cursorAction.selectedIds.forEach((id) => {
 					const cmd = options.commandMap.get(id);
@@ -949,9 +1233,58 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 
 		const toolDefinition = builtinToolRegistry.get(options.currentTool.value);
 		if (toolDefinition && toolDefinition.inputMode !== "freehand") {
+			if (toolDefinition.inputMode === "shape" && options.selectedCommandIds.value.size > 0) {
+				const cursorAction = options.interactionController.beginCursorInteraction({
+					canvas: canvasRef.value,
+					event: e,
+					commands: options.commands.value,
+					commandMap: options.commandMap,
+					selectedCommandIds: options.selectedCommandIds.value,
+					currentPageId: options.currentPageId.value,
+					getCommandBoundingBox: options.getCommandBoundingBox,
+					getGroupBoundingBox: options.getGroupBoundingBox,
+					preferredHit: null,
+					selectedSceneBounds: options.selectedSceneBounds.value,
+				});
+				if (cursorAction.mode === "dragging" || cursorAction.mode === "resizing" || cursorAction.mode === "rotating") {
+					shapeEditGestureActive = true;
+					activeDownPointers.add(e.pointerId);
+					options.previewTransform.value = null;
+					options.activeTransformHandle.value = cursorAction.handle as HandleType;
+					options.interactionMode.value = cursorAction.mode;
+					options.selectedSceneBounds.value = cursorAction.groupBox;
+					if (cursorAction.mode === "rotating" || cursorAction.mode === "dragging") {
+						options.canvasCursor.value = "grabbing";
+					}
+					if (e.target && typeof (e.target as HTMLElement).setPointerCapture === "function") {
+						try {
+							(e.target as HTMLElement).setPointerCapture(e.pointerId);
+						} catch {
+							// Pointer may already be released
+						}
+					}
+					options.isDrawing.value = true;
+					options.activePointerId.value = e.pointerId;
+					options.lastXRef.value = cursorAction.x;
+					options.lastYRef.value = cursorAction.y;
+					options.dragStartPos.value = cursorAction.normalizedPoint;
+					options.pointerHotState.lastSentPos = cursorAction.normalizedPoint;
+					options.selectedCommandIds.value = new Set(cursorAction.selectedIds);
+					options.initialGroupBox.value = cursorAction.groupBox;
+					return;
+				}
+				// Clicked outside the selected shape's bounds: exit shape edit mode and start drawing a new shape
+				options.selectedCommandIds.value = new Set();
+				options.selectedSceneBounds.value = null;
+				options.activeTransformHandle.value = null;
+				options.interactionMode.value = "none";
+			}
 			const coordinates = options.interactionController.getCoordinates(canvasRef.value, e);
 			const normalized = options.interactionController.normalizeCoordinates(canvasRef.value, coordinates);
 			(e.target as HTMLElement).setPointerCapture(e.pointerId);
+			clearPendingCommandUpdateTimer();
+			pendingStrokeSamples = [];
+			options.pointerHotState.pendingPoints = [];
 			options.isDrawing.value = true;
 			options.activePointerId.value = e.pointerId;
 			options.currentDrawingId.value = uuidv4();
@@ -1013,7 +1346,11 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		hasPendingPointerSync = true;
 		scheduleFrameFlush();
 
-		if (options.currentTool.value === "cursor" && !options.isDrawing.value && canvasRef.value) {
+		const activeToolDef = builtinToolRegistry.get(options.currentTool.value);
+		const canHoverSelected =
+			options.currentTool.value === "cursor" ||
+			(activeToolDef?.inputMode === "shape" && options.selectedCommandIds.value.size > 0);
+		if (canHoverSelected && !options.isDrawing.value && canvasRef.value) {
 			const normalized = options.interactionController.normalizeCoordinates(canvasRef.value, { x, y });
 			const dpr = window.devicePixelRatio || 1;
 			const groupBox = options.selectedSceneBounds.value ?? options.getGroupBoundingBox(
@@ -1021,17 +1358,23 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 				options.commands.value,
 				options.currentPageId.value
 			);
-			options.canvasCursor.value = options.interactionController.resolveSelectionCursor(
+			const resolved = options.interactionController.resolveSelectionCursor(
 				normalized,
 				groupBox,
 				{ width: canvasRef.value.width / dpr, height: canvasRef.value.height / dpr }
 			);
+			options.canvasCursor.value =
+				options.currentTool.value === "cursor"
+					? resolved
+					: resolved === "default"
+						? "crosshair"
+						: resolved;
 		}
 
 		if (!options.isDrawing.value) return;
 		if (e.pointerId !== options.activePointerId.value) return;
 
-		if (options.currentTool.value === "cursor") {
+		if (options.currentTool.value === "cursor" || shapeEditGestureActive) {
 			const preview = options.interactionController.previewCursorInteraction({
 				canvas: canvasRef.value!,
 				interactionMode: options.interactionMode.value,
@@ -1068,15 +1411,16 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		if (toolDefinition?.inputMode === "eraser") {
 			const normalized = options.interactionController.normalizeCoordinates(canvasRef.value!, { x, y });
 			const previous = options.pointerHotState.currentPathPoints[options.pointerHotState.currentPathPoints.length - 1];
-			if (!previous || Math.hypot(normalized.x - previous.x, normalized.y - previous.y) > 0.0005) {
+			if (!previous || Math.hypot(normalized.x - previous.x, normalized.y - previous.y) > 0.003) {
 				options.pointerHotState.currentPathPoints.push({ ...normalized, p: 1, lamport: 0 });
+				const recentPoints = options.pointerHotState.currentPathPoints.slice(-16);
 				options.productPreview.value = {
 					tool: options.currentTool.value,
 					start: options.productPreview.value?.start ?? normalized,
 					end: normalized,
-					points: options.pointerHotState.currentPathPoints.map((point) => ({ x: point.x, y: point.y })),
+					points: recentPoints.map((point) => ({ x: point.x, y: point.y })),
 				};
-				void flushEraserTargets();
+				scheduleEraserFlush();
 			}
 			return;
 		}
@@ -1102,20 +1446,24 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		}
 		if (toolDefinition && toolDefinition.inputMode !== "freehand") return;
 
+		if (snappedShapeResult) return;
+
 		const canvasOffset = { left: e.clientX - x, top: e.clientY - y };
 		for (const pointerEvent of getCoalescedPointerEvents(e)) {
 			pendingStrokeSamples.push(
 				...strokeInputSampler.add(toRawPointerSample(pointerEvent, canvasOffset))
 			);
 		}
+		scheduleHoldSnap(x, y);
 		scheduleFrameFlush();
 	};
 
 	const stopDrawing = async (e: PointerEvent) => {
+		activeDownPointers.delete(e.pointerId);
 		if (!options.isDrawing.value) return;
 		if (e.pointerId !== options.activePointerId.value) return;
 		const toolDefinition = builtinToolRegistry.get(options.currentTool.value);
-		if (options.currentTool.value !== "cursor" && toolDefinition && toolDefinition.inputMode !== "freehand") {
+		if (!shapeEditGestureActive && options.currentTool.value !== "cursor" && toolDefinition && toolDefinition.inputMode !== "freehand") {
 			const coordinates = options.interactionController.getCoordinates(canvasRef.value, e);
 			let end = canvasRef.value
 				? options.interactionController.normalizeCoordinates(canvasRef.value, coordinates)
@@ -1176,7 +1524,12 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 						if (asset) descriptor.asset = { key: asset.key, version: asset.version };
 					}
 					if (toolDefinition.inputMode !== "text") {
-						pushSceneCreate(options.currentDrawingId.value, descriptor);
+						const createdId = options.currentDrawingId.value;
+						const createdRes = pushSceneCreate(createdId, descriptor);
+						if (toolDefinition.inputMode === "shape" && createdRes?.ok) {
+							options.selectedCommandIds.value = new Set([createdId]);
+							options.selectedSceneBounds.value = { ...box };
+						}
 					}
 				}
 			}
@@ -1206,7 +1559,8 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		cancelFrameFlush();
 		clearPendingCommandUpdateTimer();
 
-		if (options.currentTool.value === "cursor") {
+		if (options.currentTool.value === "cursor" || shapeEditGestureActive) {
+			shapeEditGestureActive = false;
 			let sceneSelection: { elementIds: string[]; bounds: aabbBox | null } | null = null;
 			if (options.interactionMode.value === "box-selecting" && options.selectionRect.value && canvasRef.value) {
 				const selection = options.selectionRect.value;
@@ -1238,64 +1592,13 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 				});
 			}
 
-			if (options.interactionMode.value === "box-selecting") {
-				options.selectedCommandIds.value = new Set(sceneSelection?.elementIds ?? cursorStopResult.selectedIds);
-				options.selectedSceneBounds.value = sceneSelection?.bounds ?? null;
-			} else if (cursorStopResult.transformPayload && options.dragStartPos.value) {
-				const { targets } = cursorStopResult.transformPayload;
-				if (targets.length > 0) {
-					let textBox: aabbBox | null = null;
-					if (options.interactionMode.value === "resizing" && targets.length === 1 && options.previewTransform.value) {
-						const textScene = new SceneEngine();
-						textScene.rebuildFromCommands(options.commands.value, options.currentPageId.value);
-						textBox = textScene.getResizedTextBox(targets[0]!.elementId, options.previewTransform.value);
-					}
-					if (textBox) {
-						const result = pushSceneStyle(targets[0]!.elementId, {}, uuidv4(), textBox);
-						if (result?.ok && options.initialGroupBox.value && options.previewTransform.value) options.selectedSceneBounds.value = options.interactionController.transformBox(options.initialGroupBox.value, options.previewTransform.value);
-					} else {
-					const committedBounds = options.initialGroupBox.value && options.previewTransform.value
-						? options.interactionController.transformBox(options.initialGroupBox.value, options.previewTransform.value)
-						: options.selectedSceneBounds.value;
-					const opId = uuidv4();
-					const renderFinished = options.waitForSceneOperationRender?.(opId);
-					const lamport = useLamportStore().getNextLamport();
-					const normalizedRoomId = Array.isArray(options.roomId.value)
-						? options.roomId.value[0] || ""
-						: options.roomId.value;
-					const result = options.pushCommand({
-						id: opId,
-						type: "scene-op",
-						timestamp: Date.now(),
-						userId: options.userId.value,
-						roomId: normalizedRoomId,
-						pageId: options.currentPageId.value,
-						isDeleted: false,
-						lamport,
-						box: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
-						schemaVersion: SCENE_SCHEMA_VERSION,
-						sceneOperation: {
-							schemaVersion: SCENE_SCHEMA_VERSION,
-							opId,
-							elementId: targets[0]!.elementId,
-							actorId: options.userId.value,
-							roomId: normalizedRoomId,
-							pageId: options.currentPageId.value,
-							lamport,
-							historyGroupId: opId,
-							kind: "element.transform",
-							payload: { targets },
-						},
-					});
-					if (result?.ok && renderFinished) await renderFinished;
-					options.selectedSceneBounds.value = committedBounds;
-					}
-				}
-
-				finalizeDrop();
-			}
-
+			// Immediately unlock pointer capture, cursor, and interactive state BEFORE any async worker handoff
 			const cursorStopState = cursorStopResult.nextState;
+			const modeBeforeStop = options.interactionMode.value;
+			const previewBeforeStop = options.previewTransform.value;
+			const initialGroupBeforeStop = options.initialGroupBox.value;
+			const dragStartBeforeStop = options.dragStartPos.value;
+
 			options.isDrawing.value = false;
 			options.activePointerId.value = cursorStopState.activePointerId;
 			options.dragStartPos.value = cursorStopState.dragStartPos;
@@ -1303,13 +1606,70 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 			options.interactionMode.value = cursorStopState.interactionMode;
 			options.selectionRect.value = cursorStopState.selectionRect;
 			options.initialCmdsState.value.clear();
-			if (!options.transformAnim.value) {
-				options.previewTransform.value = null;
-			}
 			options.initialGroupBox.value = cursorStopState.initialGroupBox;
 			options.canvasCursor.value = "default";
-			if (e.target && (e.target as HTMLElement).hasPointerCapture(e.pointerId)) {
+			if (e.target && (e.target as HTMLElement).hasPointerCapture?.(e.pointerId)) {
 				(e.target as HTMLElement).releasePointerCapture(e.pointerId);
+			}
+
+			if (modeBeforeStop === "box-selecting") {
+				options.selectedCommandIds.value = new Set(sceneSelection?.elementIds ?? cursorStopResult.selectedIds);
+				options.selectedSceneBounds.value = sceneSelection?.bounds ?? null;
+			} else if (cursorStopResult.transformPayload && dragStartBeforeStop) {
+				const { targets } = cursorStopResult.transformPayload;
+				if (targets.length > 0) {
+					let textBox: aabbBox | null = null;
+					if (modeBeforeStop === "resizing" && targets.length === 1 && previewBeforeStop) {
+						const textScene = buildSingleElementScene(targets[0]!.elementId);
+						textBox = textScene.getResizedTextBox(targets[0]!.elementId, previewBeforeStop);
+					}
+					if (textBox) {
+						const result = pushSceneStyle(targets[0]!.elementId, {}, uuidv4(), textBox);
+						if (result?.ok && initialGroupBeforeStop && previewBeforeStop) options.selectedSceneBounds.value = options.interactionController.transformBox(initialGroupBeforeStop, previewBeforeStop);
+					} else {
+						const committedBounds = initialGroupBeforeStop && previewBeforeStop
+							? options.interactionController.transformBox(initialGroupBeforeStop, previewBeforeStop)
+							: options.selectedSceneBounds.value;
+						const opId = uuidv4();
+						const renderFinished = options.waitForSceneOperationRender?.(opId, 180);
+						const lamport = useLamportStore().getNextLamport();
+						const normalizedRoomId = Array.isArray(options.roomId.value)
+							? options.roomId.value[0] || ""
+							: options.roomId.value;
+						const result = options.pushCommand({
+							id: opId,
+							type: "scene-op",
+							timestamp: Date.now(),
+							userId: options.userId.value,
+							roomId: normalizedRoomId,
+							pageId: options.currentPageId.value,
+							isDeleted: false,
+							lamport,
+							box: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
+							schemaVersion: SCENE_SCHEMA_VERSION,
+							sceneOperation: {
+								schemaVersion: SCENE_SCHEMA_VERSION,
+								opId,
+								elementId: targets[0]!.elementId,
+								actorId: options.userId.value,
+								roomId: normalizedRoomId,
+								pageId: options.currentPageId.value,
+								lamport,
+								historyGroupId: opId,
+								kind: "element.transform",
+								payload: { targets },
+							},
+						});
+						options.selectedSceneBounds.value = committedBounds;
+						if (result?.ok && renderFinished) await renderFinished;
+					}
+				}
+
+				finalizeDrop();
+			}
+
+			if (!options.transformAnim.value) {
+				options.previewTransform.value = null;
 			}
 			return;
 		}
@@ -1320,8 +1680,31 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 			return;
 		}
 
+		clearHoldSnapTimer();
+		holdSnapAnchor = null;
 		const cmdId = options.currentDrawingId.value;
-		pushSceneAppend(cmdId, [], currentStrokeSourceIndex, true);
+		if (snappedShapeResult) {
+			const snapped = snappedShapeResult;
+			snappedShapeResult = null;
+			snappedSourceCmdId = null;
+			options.productPreview.value = null;
+			const descriptor = builtinToolRegistry.descriptor(snapped.kind, {
+				color: options.currentColor.value,
+				size: options.currentSize.value,
+				strokePattern: options.currentStrokePattern.value,
+			});
+			descriptor.box = snapped.box;
+			descriptor.shapeStart = snapped.start;
+			descriptor.shapeEnd = snapped.end;
+			const snappedId = uuidv4();
+			const createdRes = pushSceneCreate(snappedId, descriptor);
+			if (createdRes?.ok) {
+				options.selectedCommandIds.value = new Set([snappedId]);
+				options.selectedSceneBounds.value = { ...snapped.box };
+			}
+		} else {
+			pushSceneAppend(cmdId, [], currentStrokeSourceIndex, true);
+		}
 		options.pointerHotState.pendingPoints = [];
 
 		options.pointerHotState.currentPathPoints = [];
@@ -1339,6 +1722,7 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		setTool,
 		setColor,
 		editSelectedText,
+		tidySelectedElements,
 		startDrawing,
 		draw,
 		stopDrawing,
@@ -1346,6 +1730,13 @@ export const createRoomPointerController = (options: RoomPointerControllerOption
 		cancelLocalDrawing: (cmdId?: string | null) => {
 			if (cmdId && options.currentDrawingId.value !== cmdId) {
 				return;
+			}
+			clearHoldSnapTimer();
+			holdSnapAnchor = null;
+			if (snappedSourceCmdId) {
+				snappedShapeResult = null;
+				snappedSourceCmdId = null;
+				options.productPreview.value = null;
 			}
 			pendingStrokeSamples = [];
 			pendingStrokeStart = null;

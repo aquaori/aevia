@@ -1,8 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-
-export const OFFICIAL_APG_IDS = ["brushes", "note-template", "palette", "scene-export", "scene-inspector", "shape-template", "shared-counter", "native-brushes", "native-shapes", "native-text", "native-stickers", "native-eraser", "native-palette"] as const;
 
 export function provisionApgFixture(root: string, dir: string, env: NodeJS.ProcessEnv) {
   mkdirSync(dir, { recursive: true });
@@ -19,14 +17,20 @@ export function provisionApgFixture(root: string, dir: string, env: NodeJS.Proce
   const key = path.join(dir, "test-private.key");
   const publicKey = invoke(binary, ["keygen", key]);
   writeFileSync(trust, JSON.stringify({ version: 1, keys: { lab: publicKey } }), { mode: 0o600 });
-  for (const name of OFFICIAL_APG_IDS) {
+  const officialDir = path.join(root, "plugins", "official");
+  const packages = readdirSync(officialDir, { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  if (packages.length === 0) throw new Error("No official APG packages found");
+  for (const name of packages) {
+    const manifest = path.join(officialDir, name, "manifest.json");
+    const { id } = JSON.parse(readFileSync(manifest, "utf8")) as { id: string };
     const output = path.join(dir, "packages", name + ".apg");
     const signed = path.join(dir, "packages", name + ".signed.apg");
-    invoke(binary, ["pack", path.join(root, "plugins", "official", name, "manifest.json"), output]);
+    invoke(binary, ["pack", manifest, output]);
     invoke(binary, ["sign", output, signed, "lab", key]);
     invoke(binary, ["verify", signed]);
     invoke(binary, ["install", signed]);
-    invoke(binary, ["enable", "aevia." + name]);
+    invoke(binary, ["enable", id]);
   }
   return { binary, env: apgEnv };
 }

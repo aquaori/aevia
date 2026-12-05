@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.dot-voting",
+  "name": "圆点投票",
+  "version": "1.0.0",
+  "scope": "system",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "vote-setup",
+        "label": "发起自定义圆点投票"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "dot-voting",
+        "label": "圆点投票",
+        "description": "自定义主题与每人票数，在画布贴圆点投票",
+        "placement": "more",
+        "kind": "command",
+        "icon": "🎯",
+        "command": "vote-setup"
+      }
+    ]
+  }
+}

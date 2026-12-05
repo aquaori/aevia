@@ -1,0 +1,93 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.blueprint-guides",
+  "name": "蓝图辅助线与标尺",
+  "version": "1.0.0",
+  "scope": "user",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral",
+    "ui.preview"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "toggle-thirds",
+        "label": "三等分九宫格"
+      },
+      {
+        "id": "toggle-golden",
+        "label": "黄金分割构图"
+      },
+      {
+        "id": "toggle-ruler",
+        "label": "红线测距标尺"
+      },
+      {
+        "id": "add-h-guide",
+        "label": "添加水平参考线"
+      },
+      {
+        "id": "add-v-guide",
+        "label": "添加垂直参考线"
+      },
+      {
+        "id": "clear-guides",
+        "label": "清空辅助线"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "blueprint-guides-menu",
+        "label": "辅助标尺",
+        "description": "构图网格、可拖拽参考线与两点红线测距",
+        "placement": "more",
+        "kind": "popover",
+        "icon": "wand",
+        "title": "蓝图辅助线与标尺",
+        "layout": "list",
+        "items": [
+          {
+            "command": "toggle-ruler",
+            "label": "红线测距标尺",
+            "description": "在画布拖动测量两点距离、ΔX/ΔY 与夹角",
+            "icon": "📏",
+            "tone": "accent"
+          },
+          {
+            "command": "toggle-thirds",
+            "label": "三等分九宫格",
+            "description": "开启或关闭 3×3 构图参考线",
+            "icon": "⊞"
+          },
+          {
+            "command": "toggle-golden",
+            "label": "黄金分割 φ",
+            "description": "开启或关闭 1:1.618 黄金比例参考线",
+            "icon": "φ"
+          },
+          {
+            "command": "add-h-guide",
+            "label": "添加水平参考线",
+            "description": "新增一条可上下拖拽对齐的参考线",
+            "icon": "━"
+          },
+          {
+            "command": "add-v-guide",
+            "label": "添加垂直参考线",
+            "description": "新增一条可左右拖拽对齐的参考线",
+            "icon": "┃"
+          },
+          {
+            "command": "clear-guides",
+            "label": "清空全部辅助线",
+            "description": "关闭网格、标尺与所有自定义参考线",
+            "icon": "🧹",
+            "tone": "danger"
+          }
+        ]
+      }
+    ]
+  }
+}

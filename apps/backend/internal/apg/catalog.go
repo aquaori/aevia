@@ -60,10 +60,32 @@ type Manifest struct {
 }
 
 type Contributes struct {
-	Tools    []Tool    `json:"tools,omitempty"`
-	Palettes []Palette `json:"palettes,omitempty"`
-	Brushes  []Brush   `json:"brushes,omitempty"`
-	Commands []Command `json:"commands,omitempty"`
+	Tools        []Tool        `json:"tools,omitempty"`
+	Palettes     []Palette     `json:"palettes,omitempty"`
+	Brushes      []Brush       `json:"brushes,omitempty"`
+	Commands     []Command     `json:"commands,omitempty"`
+	ToolbarItems []ToolbarItem `json:"toolbarItems,omitempty"`
+}
+
+type ToolbarAction struct {
+	Command     string `json:"command"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Tone        string `json:"tone,omitempty"`
+}
+
+type ToolbarItem struct {
+	ID          string          `json:"id"`
+	Label       string          `json:"label"`
+	Placement   string          `json:"placement"`
+	Kind        string          `json:"kind"`
+	Icon        string          `json:"icon,omitempty"`
+	Command     string          `json:"command,omitempty"`
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	Layout      string          `json:"layout,omitempty"`
+	Items       []ToolbarAction `json:"items,omitempty"`
 }
 
 // Tools select existing host input modes; they never install executable pointer handlers.
@@ -173,6 +195,9 @@ func validateManifestShape(data []byte) error {
 		return err
 	}
 	if err := validateContributionArrayShape(contributes, "tools", []string{"id", "label", "base"}); err != nil {
+		return err
+	}
+	if err := validateContributionArrayShape(contributes, "toolbarItems", []string{"id", "label", "placement", "kind"}); err != nil {
 		return err
 	}
 	return nil
@@ -372,8 +397,8 @@ func validateManifest(manifest Manifest) error {
 		return errors.New("scope must be system or user")
 	}
 	if manifest.ManifestVersion == ManifestVersion {
-		if len(manifest.Contributes.Tools) != 0 {
-			return errors.New("tools require manifestVersion 2")
+		if len(manifest.Contributes.Tools) != 0 || len(manifest.Contributes.ToolbarItems) != 0 {
+			return errors.New("tools and toolbarItems require manifestVersion 2")
 		}
 		if manifest.APIVersion != 0 || len(manifest.Permissions) != 0 || manifest.Main != "" || len(manifest.Contributes.Commands) != 0 || manifest.StateSchemaVersion != 0 {
 			return errors.New("manifestVersion 1 does not support apiVersion, permissions, main, or commands")
@@ -395,7 +420,7 @@ func validateManifest(manifest Manifest) error {
 	permissions := make(map[string]struct{}, len(manifest.Permissions))
 	for _, permission := range manifest.Permissions {
 		switch permission {
-		case "scene.read", "scene.write", "ui.preview", "ui.download", "storage.shared":
+		case "scene.read", "scene.write", "ui.preview", "ui.download", "storage.shared", "realtime.ephemeral":
 		default:
 			return fmt.Errorf("unsupported permission %q", permission)
 		}
@@ -532,6 +557,80 @@ func validateManifest(manifest Manifest) error {
 		}
 		if command.Resource != "" && (manifest.Scope != "system" || !regexp.MustCompile("^assets/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.json$").MatchString(command.Resource)) {
 			return errors.New("command resource must be a system JSON asset")
+		}
+	}
+	if len(manifest.Contributes.ToolbarItems) > 16 {
+		return errors.New("too many toolbarItems")
+	}
+	toolbarItemIDs := make(map[string]struct{}, len(manifest.Contributes.ToolbarItems))
+	for i, item := range manifest.Contributes.ToolbarItems {
+		if err := validateID(fmt.Sprintf("toolbarItems[%d].id", i), item.ID); err != nil {
+			return err
+		}
+		if _, exists := toolbarItemIDs[item.ID]; exists {
+			return fmt.Errorf("duplicate toolbarItem id %q", item.ID)
+		}
+		toolbarItemIDs[item.ID] = struct{}{}
+		if err := validateText(fmt.Sprintf("toolbarItems[%d].label", i), item.Label); err != nil {
+			return err
+		}
+		if item.Placement != "dock" && item.Placement != "more" && item.Placement != "header-menu" {
+			return fmt.Errorf("toolbarItems[%d].placement must be dock, more, or header-menu", i)
+		}
+		if item.Kind != "command" && item.Kind != "popover" && item.Kind != "modal" {
+			return fmt.Errorf("toolbarItems[%d].kind must be command, popover, or modal", i)
+		}
+		if item.Icon != "" && (strings.TrimSpace(item.Icon) == "" || len(item.Icon) > 32) {
+			return fmt.Errorf("toolbarItems[%d].icon must be 1-32 characters", i)
+		}
+		if item.Title != "" {
+			if err := validateText(fmt.Sprintf("toolbarItems[%d].title", i), item.Title); err != nil {
+				return err
+			}
+		}
+		if item.Description != "" {
+			if err := validateText(fmt.Sprintf("toolbarItems[%d].description", i), item.Description); err != nil {
+				return err
+			}
+		}
+		if item.Layout != "" && item.Layout != "list" && item.Layout != "grid" {
+			return fmt.Errorf("toolbarItems[%d].layout must be list or grid", i)
+		}
+		if item.Kind == "command" {
+			if _, ok := commandIDs[item.Command]; !ok {
+				return fmt.Errorf("toolbarItems[%d].command %q must reference a declared command", i, item.Command)
+			}
+			if len(item.Items) != 0 {
+				return fmt.Errorf("toolbarItems[%d].items is not allowed for kind command", i)
+			}
+		} else {
+			if item.Command != "" {
+				return fmt.Errorf("toolbarItems[%d].command is only valid for kind command", i)
+			}
+			if len(item.Items) == 0 || len(item.Items) > 24 {
+				return fmt.Errorf("toolbarItems[%d].items must have 1-24 entries", i)
+			}
+			for j, action := range item.Items {
+				if _, ok := commandIDs[action.Command]; !ok {
+					return fmt.Errorf("toolbarItems[%d].items[%d].command %q must reference a declared command", i, j, action.Command)
+				}
+				if action.Label != "" {
+					if err := validateText(fmt.Sprintf("toolbarItems[%d].items[%d].label", i, j), action.Label); err != nil {
+						return err
+					}
+				}
+				if action.Description != "" {
+					if err := validateText(fmt.Sprintf("toolbarItems[%d].items[%d].description", i, j), action.Description); err != nil {
+						return err
+					}
+				}
+				if action.Icon != "" && (strings.TrimSpace(action.Icon) == "" || len(action.Icon) > 32) {
+					return fmt.Errorf("toolbarItems[%d].items[%d].icon must be 1-32 characters", i, j)
+				}
+				if action.Tone != "" && action.Tone != "default" && action.Tone != "accent" && action.Tone != "danger" {
+					return fmt.Errorf("toolbarItems[%d].items[%d].tone must be default, accent, or danger", i, j)
+				}
+			}
 		}
 	}
 	return nil

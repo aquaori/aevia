@@ -33,10 +33,10 @@ export async function runNativePluginTools(context: SuiteContext): Promise<Omit<
  try {
   b = await openRoomPage(context.browser, context.config, users[1]!);
   for (const client of [a, b]) {
-   const panel = client.page.getByTestId("apg-panel").locator("summary");
-   await panel.click();
+   await client.page.getByRole("button", { name: "更多房间菜单", exact: true }).click();
+   await client.page.getByTestId("header-open-plugins").click();
    if (await client.page.locator('[data-apg-plugin^="aevia.native-"] button').count()) throw new Error("A guest can manage a native system plugin");
-   await panel.click();
+   await client.page.getByRole("button", { name: "关闭插件面板", exact: true }).click();
   }
   await a.page.getByRole("button", { name: "画笔工具", exact: true }).waitFor({ timeout: 20000 });
   await a.page.keyboard.press("p");

@@ -1116,7 +1116,7 @@ const handleWorkerMessage = (event: MessageEvent) => {
 					const result = steps.next();
 					if (!result.done) continue;
 					sceneTaskInProgress = false;
-					if (operation.kind === "element.transform" && result.value) {
+					if (operation.kind === "element.transform") {
 						self.postMessage({ type: "scene-operation-rendered", opId: operation.opId, epoch: data.epoch });
 					} else if (result.value && labEnabled()) {
 						flushSceneRender();

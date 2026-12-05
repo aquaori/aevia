@@ -2,9 +2,10 @@
 import { ref, watch } from "vue";
 
 export const createRoomUiState = () => {
-	const activeMenu = ref<"pen" | "eraser" | "color" | "more" | null>(null);
+	const activeMenu = ref<"pen" | "eraser" | "color" | "more" | "plugins" | null>(null);
 	const headerMenuOpen = ref(false);
 	const showShortcuts = ref(false);
+	const showPluginPanel = ref(false);
 	const isFullscreen = ref(false);
 	const hasCopied = ref(false);
 	const showEraserCursor = ref(false);
@@ -21,6 +22,7 @@ export const createRoomUiState = () => {
 		activeMenu,
 		headerMenuOpen,
 		showShortcuts,
+		showPluginPanel,
 		isFullscreen,
 		hasCopied,
 		showEraserCursor,

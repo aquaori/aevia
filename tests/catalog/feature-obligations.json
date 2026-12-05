@@ -604,6 +604,16 @@
 			]
 		},
 		{
+			"id": "ws.apg-ephemeral",
+			"kind": "ws",
+			"surface": "apg-ephemeral",
+			"state": "partial",
+			"oracle": "Bounded APG ephemeral overlay payloads (cursor chat, reaction bursts, laser, spotlight) are broadcast to peers without persisting scene mutations.",
+			"evidence": [
+				"go:TestApgEphemeralPermissionAndSizeLimit"
+			]
+		},
+		{
 			"id": "ws.member-list",
 			"kind": "ws",
 			"surface": "get-member-list",
@@ -817,17 +827,17 @@
 			"id": "frontend.route.home",
 			"kind": "frontend",
 			"surface": "route:/",
-			"state": "uncovered",
-			"oracle": "The home route exposes working room creation and join flows with user-visible validation.",
-			"evidence": []
+			"state": "partial",
+			"oracle": "Registered users create a password-protected room from the real home page. Guest code entry and saved-room variations have separate acceptance debt.",
+			"evidence": ["external:entry-views"]
 		},
 		{
 			"id": "frontend.route.invite",
 			"kind": "frontend",
 			"surface": "route:/invite/:token",
-			"state": "uncovered",
-			"oracle": "The invite route displays the resolved room, handles invalid or expired tokens, and joins the intended room.",
-			"evidence": []
+			"state": "obligation_verified",
+			"oracle": "The invite view shows the intended room, handles an invalid link and a wrong password, then admits the guest.",
+			"evidence": ["external:entry-views"]
 		},
 		{
 			"id": "frontend.route.room",

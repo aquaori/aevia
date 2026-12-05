@@ -12,6 +12,8 @@
 	import { useRouter } from "vue-router";
 	import {
 		RotateCcw,
+		LayoutGrid,
+		Palette,
 	} from "lucide-vue-next";
 	import { storeToRefs } from "pinia";
 	import { useUserStore } from "../store/userStore";
@@ -69,14 +71,20 @@
 	import RoomHeader from "../components/RoomHeader.vue";
 	import RoomInvites from "../components/RoomInvites.vue";
 	import RoomSettings from "../components/RoomSettings.vue";
+	import RoomTimelapseBar from "../components/RoomTimelapseBar.vue";
 	import AccountPanel from "../components/AccountPanel.vue";
 	import { useAccountStore } from "../store/accountStore";
+	import { roomTransition } from "../states/roomTransitionState";
 	import axios from "axios";
 	import { toast } from "vue-sonner";
 	import { apiUrl } from "../config/endpoints";
 	import RoomTextEditor from "../components/RoomTextEditor.vue";
+	import RoomEphemeralOverlay from "../components/RoomEphemeralOverlay.vue";
+	import RoomDesignGuidesOverlay from "../components/RoomDesignGuidesOverlay.vue";
+	import RoomExportStudioModal from "../components/RoomExportStudioModal.vue";
 	import ApgPanel from "../components/ApgPanel.vue";
 	import { createApgRuntime } from "../service/apgRuntime";
+	import { exportRoomCanvasPng } from "../service/exportRoomCanvas";
 	import { isNativeToolEnabled } from "../service/nativeToolPolicy";
 	import { resolveStickerAsset, stickerAssetByValue } from "../scene/stickerAssets";
 	import { compileApgSceneMutations } from "../service/apgSceneCompiler";
@@ -110,6 +118,8 @@
 	const accountStore = useAccountStore();
 	const showInvites = ref(false);
 	const showRoomSettings = ref(false);
+	const showTimelapse = ref(false);
+	const snapToShape = ref(true);
 	const changeGuest = async (userId: string, action: string) => {
 		if (action === "kick" && !window.confirm("游客未登录，踢出后无法永久阻止其再次进入。需要更严格的管理时，可关闭游客入口或修改房间密码。确定踢出吗？")) return;
 		try { await axios.post(apiUrl(`/v2/rooms/${roomId.value}/guests/${userId}`), { action }, { headers: accountStore.headers() }); }
@@ -153,6 +163,7 @@
 		activeMenu,
 		headerMenuOpen,
 		showShortcuts,
+		showPluginPanel,
 		isFullscreen,
 		hasCopied,
 		showEraserCursor,
@@ -180,10 +191,57 @@
 	const apgPreview = ref<{ pluginId: string; text: string } | null>(null);
 	const apgStateRevisions = ref<Record<string, number>>({});
 	const apgPreferenceRevision = ref(0);
+	const dotVoteState = ref({ active: false, brushing: false, remaining: 0, topic: "" });
+	const overlayToolState = ref<{ mode: "none" | "laser" | "spotlight" | "reaction-brush"; emoji?: string }>({ mode: "none" });
+	const roomToolbarRef = ref<InstanceType<typeof RoomToolbar> | null>(null);
+	const dismissAllOpenMenus = (): boolean => {
+		const hadMenu = activeMenu.value !== null || headerMenuOpen.value;
+		const hadLocal = roomToolbarRef.value?.dismissLocalPopovers?.() ?? false;
+		if (activeMenu.value !== null) activeMenu.value = null;
+		if (headerMenuOpen.value) headerMenuOpen.value = false;
+		return hadMenu || hadLocal;
+	};
+
+	const loadRoomDisabledPlugins = (rid: string): Set<string> => {
+		try {
+			const raw = localStorage.getItem(`aevia.apg.room-disabled.${rid}`);
+			if (!raw) return new Set();
+			const parsed = JSON.parse(raw);
+			return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === "string")) : new Set();
+		} catch {
+			return new Set();
+		}
+	};
+	const roomPluginDisabledIds = ref<Set<string>>(loadRoomDisabledPlugins(roomId.value));
+	const persistRoomDisabledPlugins = () => {
+		try {
+			localStorage.setItem(`aevia.apg.room-disabled.${roomId.value}`, JSON.stringify(Array.from(roomPluginDisabledIds.value)));
+		} catch { /* ignore */ }
+	};
+	const userRoomOverrideKey = (pluginId: string) => `aevia.apg.user-room.${roomId.value}.${userId.value || "guest"}.${pluginId}`;
+	const getUserRoomOverride = (pluginId: string): boolean | null => {
+		void apgPreferenceRevision.value;
+		try {
+			const raw = localStorage.getItem(userRoomOverrideKey(pluginId));
+			if (raw === "true") return true;
+			if (raw === "false") return false;
+			return null;
+		} catch {
+			return null;
+		}
+	};
+	const getUserGlobalEnabled = (pluginId: string): boolean => {
+		void apgPreferenceRevision.value;
+		return isUserPaletteEnabled(pluginId, userId.value);
+	};
 	const apgEnabled = (id: string) => {
 		void apgPreferenceRevision.value;
+		if (roomPluginDisabledIds.value.has(id)) return false;
 		const plugin = apgCatalog.value.plugins.find(p => p.manifest.id === id);
-		return !!plugin && (plugin.manifest.scope === "system" || isUserPaletteEnabled(id, userId.value));
+		if (!plugin) return false;
+		if (plugin.manifest.scope === "system") return true;
+		const override = getUserRoomOverride(id);
+		return override !== null ? override : isUserPaletteEnabled(id, userId.value);
 	};
 	// Single source of truth for host-visible APG contributions; rebuilt from the
 	// catalog snapshot plus the user's own preferences, so revocation is implicit.
@@ -194,11 +252,18 @@
 	const apgPalettes = computed(() => apgContributionIndex.value.palettes);
 	const apgBrushes = computed(() => apgContributionIndex.value.brushes.filter(brush => isNativeToolEnabled(apgCatalog.value, brush.base)));
 	const apgTools = computed(() => apgContributionIndex.value.tools.filter(tool => isNativeToolEnabled(apgCatalog.value, tool.base, tool.sticker)));
+	const apgToolbarItems = computed(() => apgContributionIndex.value.toolbarItems.filter((item) => item.placement !== "header-menu"));
+	const apgHeaderMenuItems = computed(() => apgContributionIndex.value.toolbarItems.filter((item) => item.placement === "header-menu"));
+	const apgCommands = computed(() => apgContributionIndex.value.unassignedCommands);
+	const showExportStudio = ref(false);
 	const canSelectTool = (tool: import("@collaborative-whiteboard/shared").EditorTool) =>
 		isNativeToolEnabled(apgCatalog.value, tool, stickerAssetByValue(currentSticker.value)?.key);
 
 	const commandStore = useCommandStore();
 	const textEditorRef = ref<InstanceType<typeof RoomTextEditor> | null>(null);
+	const editingStickyId = ref<string | null>(null);
+	const ephemeralOverlayRef = ref<InstanceType<typeof RoomEphemeralOverlay> | null>(null);
+	const designGuidesRef = ref<InstanceType<typeof RoomDesignGuidesOverlay> | null>(null);
 	const { commands, pendingUpdates, currentCommandIndex, loadedPageIds } = storeToRefs(commandStore);
 	const replaceLoadedPageWindow = commandStore.replaceLoadedPageWindow;
 	const applyLoadedPageDelta = commandStore.applyLoadedPageDelta;
@@ -273,10 +338,13 @@
 	};
 	const renderCanvas = () => {
 		if (!canvasRef.value) return;
+		const hiddenIds = editingStickyId.value
+			? [...transformingCmdIds.value, editingStickyId.value]
+			: Array.from(transformingCmdIds.value);
 		if (workerBridge.isOffscreenEnabled()) {
 			workerBridge.rerenderScene(
 				currentPageId.value,
-				Array.from(transformingCmdIds.value)
+				hiddenIds
 			);
 			return;
 		}
@@ -285,7 +353,7 @@
 			...c,
 			points: c.points ? toRaw(c.points) : [],
 		}));
-		if (renderSceneCommands(rawCommands, currentPageId.value, transformingCmdIds.value)) requestSceneIntegrityResync();
+		if (renderSceneCommands(rawCommands, currentPageId.value, new Set(hiddenIds))) requestSceneIntegrityResync();
 		quarantineSceneMissingElements(missingElementIds);
 		if (hasPendingSceneDependencies() && !dependencyTimer) {
 			dependencyTimer = setTimeout(() => {
@@ -492,7 +560,11 @@
 	const roomCollabTransport = createRoomCollabTransport({
 		onPluginDisabled: () => { void apgCatalogWatch?.refresh(); },
 		batchSceneUpdates: workerBridge.batchSceneUpdates,
-		onInitialSceneReady: () => { initialSceneReady.value = true; },
+		onInitialSceneReady: () => {
+			initialSceneReady.value = true;
+			roomTransition.notifyRoomSceneReady();
+		},
+		isTransitionCurtainVisible: () => roomTransition.isCurtainVisible.value,
 		recoverRenderer: async () => {
 			workerBridge.dispose();
 			ctx.value = null;
@@ -577,6 +649,26 @@
 			// Clear stale derived UI; the next command reads the authoritative state.
 			if (apgPreview.value?.pluginId === accepted.pluginId) apgPreview.value = null;
 		},
+		onApgEphemeral: (payload) => {
+			if (payload && typeof payload === "object" && (payload as Record<string, unknown>).kind === "room-plugin-policy") {
+				const record = payload as Record<string, unknown>;
+				const list = record.disabledIds;
+				if (Array.isArray(list)) {
+					roomPluginDisabledIds.value = new Set(list.filter((v): v is string => typeof v === "string"));
+					apgPreferenceRevision.value++;
+					apgRuntime.reconcile(apgCatalog.value);
+				}
+				if (!record.silent && typeof record.changedPluginName === "string" && typeof record.enabled === "boolean") {
+					toast.info(
+						record.enabled
+							? `房主在本房间启用了「${record.changedPluginName}」插件`
+							: `房主在本房间禁用了「${record.changedPluginName}」插件`
+					);
+				}
+				return;
+			}
+			ephemeralOverlayRef.value?.handleRemoteEphemeral(payload);
+		},
 		onSessionExpired: () => {
 			userStore.clearAll();
 		},
@@ -630,7 +722,11 @@
 			const commands = compileApgSceneMutations(request, { pluginId, packageDigest: plugin?.digest, actorId: userId.value, roomId: roomId.value, pageId: currentPageId.value, allocateId: apgUuid, nextLamport: () => useLamportStore().getNextLamport() });
 			if (!roomCommandController.pushBatch(commands).ok) throw new Error("Scene mutation failed");
 		},
-		preview: (pluginId, text) => { apgPreview.value = { pluginId, text }; },
+		preview: (pluginId, text) => {
+			if (pluginId === "aevia.spotlight" && overlayToolState.value.mode !== "spotlight") return;
+			if (pluginId === "aevia.laser-pointer" && overlayToolState.value.mode !== "laser") return;
+			apgPreview.value = { pluginId, text };
+		},
 		download: (_pluginId, file) => {
 			// The host writes the export: the guest hands over inert text and a safe name,
 			// and never receives a file handle, a DOM node or a URL of its own.
@@ -666,13 +762,73 @@
 			if (typeof response.data !== "string" || new TextEncoder().encode(response.data).length > 16384) throw new Error("Invalid resource");
 			return JSON.parse(response.data);
 		},
+		exportCanvas: (_pluginId, request) => {
+			if (request.style === "studio-dialog") {
+				headerMenuOpen.value = false;
+				showExportStudio.value = true;
+				return;
+			}
+			if (!canvasRef.value) {
+				toast.error("画布尚未就绪，暂无法导出");
+				return;
+			}
+			const { filename } = exportRoomCanvasPng({
+				sourceCanvas: canvasRef.value,
+				style: request.style,
+				roomId: roomId.value,
+				roomName: roomName.value,
+				pageNumber: currentPageId.value + 1,
+			});
+			toast.success(`已导出 ${filename}`);
+		},
+		broadcastEphemeral: (pluginId, payload) => {
+			if (payload.kind === "blueprint-guides" || payload.kind === "snapshot-compare") {
+				designGuidesRef.value?.handleDesignEffect(payload as unknown as Record<string, unknown>);
+				return;
+			}
+			ephemeralOverlayRef.value?.dispatchLocalEffect(pluginId, payload);
+		},
 		cleanup: (id) => { if (apgPreview.value?.pluginId === id) apgPreview.value = null; },
 	});
 	const toggleApgPlugin = (id: string, enabled: boolean) => {
 		if (!apgCatalog.value.plugins.some(p => p.manifest.id === id && p.manifest.scope === "user")) return;
-		setUserPaletteEnabled(id, enabled, userId.value);
+		const override = getUserRoomOverride(id);
+		if (override !== null) {
+			try { localStorage.setItem(userRoomOverrideKey(id), String(enabled)); } catch { /* ignore */ }
+		} else {
+			setUserPaletteEnabled(id, enabled, userId.value);
+		}
 		apgPreferenceRevision.value++;
 		apgRuntime.reconcile(apgCatalog.value);
+		if (!enabled && apgPreview.value?.pluginId === id) apgPreview.value = null;
+	};
+	const toggleUserRoomPluginOverride = (id: string, value: boolean | null) => {
+		try {
+			if (value === null) localStorage.removeItem(userRoomOverrideKey(id));
+			else localStorage.setItem(userRoomOverrideKey(id), String(value));
+		} catch { /* ignore */ }
+		apgPreferenceRevision.value++;
+		apgRuntime.reconcile(apgCatalog.value);
+	};
+	const toggleRoomOwnerPlugin = (id: string, enabled: boolean) => {
+		if (userStore.roomRole !== "owner") return;
+		const pluginName = apgCatalog.value.plugins.find((p) => p.manifest.id === id)?.manifest.name ?? id;
+		const next = new Set(roomPluginDisabledIds.value);
+		if (enabled) next.delete(id);
+		else next.add(id);
+		roomPluginDisabledIds.value = next;
+		persistRoomDisabledPlugins();
+		apgPreferenceRevision.value++;
+		apgRuntime.reconcile(apgCatalog.value);
+		roomCollabTransport.send("apg-ephemeral", {
+			kind: "room-plugin-policy",
+			disabledIds: Array.from(next),
+			changedPluginId: id,
+			changedPluginName: pluginName,
+			enabled,
+			pageId: currentPageId.value,
+		});
+		toast.info(enabled ? `已在本房间启用「${pluginName}」插件` : `已在本房间禁用「${pluginName}」插件`);
 		if (!enabled && apgPreview.value?.pluginId === id) apgPreview.value = null;
 	};
 	const runApgCommand = async (id: string, command: string) => {
@@ -683,8 +839,18 @@
 		finally { apgBusy.value = ""; }
 	};
 	const handleApgShortcut = (event: KeyboardEvent) => {
-		if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.repeat || event.isComposing || !/^Digit[0-9]$/.test(event.code)) return;
 		if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,textarea,select,[role=textbox]"))) return;
+		if (event.key === "/" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat && !event.isComposing) {
+			const chatCmd = apgContributionIndex.value.commands.find(
+				(c) => (c.pluginId === "aevia.cursor-chat" || c.pluginId === "aevia.cursor-reactions") && c.id === "chat"
+			);
+			if (chatCmd) {
+				event.preventDefault();
+				void runApgCommand(chatCmd.pluginId, chatCmd.id);
+				return;
+			}
+		}
+		if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.repeat || event.isComposing || !/^Digit[0-9]$/.test(event.code)) return;
 		const shortcut = "Alt+Shift+" + event.code.slice(-1);
 		// `null` means several enabled plugins claim the same chord: refuse rather
 		// than silently running whichever one happens to be listed first.
@@ -837,6 +1003,8 @@
 			...input,
 			getCanvasRect: () => canvasRef.value?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight },
 		}) ?? Promise.resolve(null),
+		editingStickyId,
+		snapToShape,
 		send: roomCollabTransport.send,
 		pushCommand: roomCommandController.pushCommand,
 		renderCanvas,
@@ -929,6 +1097,9 @@
 	};
 
 	onMounted(() => {
+		if (!initialSceneReady.value && !reconnectFailed.value && !showNamePrompt.value) {
+			roomTransition.notifyRoomMounted({ roomId: roomId.value, roomName: roomName.value });
+		}
 		apgCatalogWatch = watchApgCatalog(applyApgCatalogSnapshot);
 		apgPreferenceWatch = watchApgPalettePreferences(handleApgPreferenceChanged);
 		roomLifecycleController.mount();
@@ -942,7 +1113,28 @@
 		if (dependencyTimer) clearTimeout(dependencyTimer);
 		document.removeEventListener("visibilitychange", handleVisibilityChange);
 		document.removeEventListener("keydown", handleApgShortcut);
+		roomTransition.handleRoomUnmounted();
 		roomLifecycleController.unmount();
+	});
+
+	watch([roomId, roomName], ([nextId, nextName]) => {
+		roomTransition.updateRoomMeta({ roomId: nextId, roomName: nextName });
+	});
+
+	watch(
+		() => [commands.value.length, currentPageId.value, roomTransition.isCurtainVisible.value] as const,
+		([, pageId, curtainVisible]) => {
+			if (curtainVisible) {
+				roomTransition.updateReplayCommands(commands.value, pageId);
+			}
+		},
+		{ immediate: true }
+	);
+
+	watch([reconnectFailed, showNamePrompt], ([failed, prompting]) => {
+		if (failed || prompting) {
+			roomTransition.abortRoomTransition();
+		}
 	});
 
 	watch(showPageOverview, (visible) => {
@@ -963,19 +1155,20 @@
 		<!-- Name Prompt -->
 		<div
 			v-if="showNamePrompt"
-			class="fixed inset-0 z-100 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+			class="fixed inset-0 z-100 bg-slate-900/35 backdrop-blur-sm flex items-center justify-center p-4"
 		>
-			<div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-				<h3 class="text-xl font-bold mb-4">请输入你的名字</h3>
+			<div class="relative af-room-popover af-room-ribbon-bar rounded-3xl p-6 w-full max-w-sm">
+				<h3 class="text-xl font-bold text-slate-900 mb-1">请输入你的名字</h3>
+				<p class="text-xs text-slate-500 mb-4">协作成员会在画布光标旁看到这个名字</p>
 				<input
 					v-model="newName"
 					@keyup.enter="roomHeaderController.saveName"
-					class="w-full px-4 py-2 border rounded-xl mb-4 focus:ring-2 focus:ring-indigo-500 outline-none"
+					class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl mb-4 text-slate-800 focus:bg-white focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/12 outline-none transition-all"
 					placeholder="你的名字"
 				/>
 				<button
 					@click="roomHeaderController.saveName"
-					class="w-full py-2 bg-indigo-600 text-white rounded-xl font-medium"
+					class="af-room-primary-btn w-full py-2.5 rounded-xl font-semibold cursor-pointer"
 				>
 					开始绘画
 				</button>
@@ -1036,23 +1229,57 @@
 			<p class="text-slate-400">为了获得最佳绘画体验，请横屏使用。</p>
 		</div>
 
-		<RoomHeader
-			:visible="!isFullscreen"
-			:can-share="userStore.roomRole !== 'viewer'"
-			:can-manage-room="!!accountStore.account && accountStore.account.id === userId"
-			:room-name="roomName"
+		<div
+			:class="{
+				'af-room-chrome-hidden': roomTransition.isCurtainVisible.value && !roomTransition.isFocusingOut.value,
+				'af-chrome-enter-top': roomTransition.justRevealed.value,
+			}"
+		>
+			<RoomHeader
+				:visible="!isFullscreen"
+				:can-share="userStore.roomRole !== 'viewer'"
+				:can-manage-room="!!accountStore.account && accountStore.account.id === userId"
+				:room-name="roomName"
+				:room-id="roomId"
+				:more-open="headerMenuOpen"
+				:online-count="onlineCount"
+				:member-list="memberList"
+				:has-copied="hasCopied"
+				:on-toggle-more="roomPanelController.toggleMoreMenu"
+				:on-copy-link="() => { showInvites = true; }"
+				:on-open-member-list="roomPanelController.openMemberList"
+				:on-open-room-settings="() => { headerMenuOpen = false; showRoomSettings = true; }"
+				:on-toggle-shortcuts="roomPanelController.toggleShortcuts"
+				:on-open-timelapse="() => { headerMenuOpen = false; showTimelapse = true; }"
+				:plugin-count="apgCatalog.plugins.length"
+				:on-open-plugins="() => { headerMenuOpen = false; showMemberList = false; showPluginPanel = true; }"
+				:header-plugin-items="apgHeaderMenuItems"
+				:on-run-header-plugin="(item) => {
+					headerMenuOpen = false;
+					if (item.kind === 'command' && item.command) {
+						const loadingId = toast.loading(`正在启动 ${item.label}…`);
+						void runApgCommand(item.pluginId, item.command).finally(() => toast.dismiss(loadingId));
+					}
+				}"
+			/>
+		</div>
+		<RoomExportStudioModal
+			:visible="showExportStudio"
+			:commands="commands"
+			:current-page-id="currentPageId"
+			:total-pages="totalPages"
 			:room-id="roomId"
-			:more-open="headerMenuOpen"
-			:online-count="onlineCount"
-			:has-copied="hasCopied"
-			:on-toggle-more="roomPanelController.toggleMoreMenu"
-			:on-copy-link="() => { showInvites = true; }"
-			:on-open-member-list="roomPanelController.openMemberList"
-			:on-open-room-settings="() => { headerMenuOpen = false; showRoomSettings = true; }"
-			:on-toggle-shortcuts="roomPanelController.toggleShortcuts"
+			:room-name="roomName"
+			:on-close="() => { showExportStudio = false; }"
+		/>
+		<RoomTimelapseBar
+			:visible="showTimelapse"
+			:commands="commands"
+			:page-id="currentPageId"
+			:on-close="() => { showTimelapse = false; }"
 		/>
 		<RoomInvites v-if="showInvites" :room-id="roomId" :token="token" @close="showInvites = false" />
-		<RoomSettings v-if="showRoomSettings" :room-id="roomId" :room-name="roomName" :role="userStore.roomRole" @close="showRoomSettings = false" @changed="(name) => { roomName = name; }" @exit="() => { userStore.clearAll(); router.push('/'); }" />
+		<RoomSettings v-if="showRoomSettings" :room-id="roomId" :room-name="roomName" :role="userStore.roomRole" :online-members="memberList" :current-user-id="userId" :on-guest-action="changeGuest" @close="showRoomSettings = false" @changed="(name) => { roomName = name; }" @exit="() => { userStore.clearAll(); router.push('/'); }" />
 		<AccountPanel v-if="!accountStore.account" in-room @authenticated="enterWithAccount" />
 
 		<!-- Custom Cursor for Eraser -->
@@ -1067,25 +1294,33 @@
 			}"
 		></div>
 
-		<RoomPagination
-			:inert="!initialSceneReady"
-			:can-edit="userStore.roomRole !== 'viewer'"
-			:current-page-id="currentPageId"
-			:total-pages="totalPages"
-			:show-page-overview="showPageOverview"
-			:prev-page="roomPageService.prevPage"
-			:next-page="roomPageService.nextPage"
-			:open-overview="roomPanelController.openOverview"
-		/>
+		<div
+			:class="{
+				'af-room-chrome-hidden': roomTransition.isCurtainVisible.value && !roomTransition.isFocusingOut.value,
+				'af-chrome-enter-bottom-left': roomTransition.justRevealed.value,
+			}"
+		>
+			<RoomPagination
+				:inert="!initialSceneReady"
+				:can-edit="userStore.roomRole !== 'viewer'"
+				:current-page-id="currentPageId"
+				:total-pages="totalPages"
+				:show-page-overview="showPageOverview"
+				:prev-page="roomPageService.prevPage"
+				:next-page="roomPageService.nextPage"
+				:open-overview="roomPanelController.openOverview"
+			/>
+		</div>
 
 		<!-- Canvas Wrapper -->
-		<div class="fixed inset-0 w-full h-full touch-none select-none overflow-hidden bg-white">
+		<div class="fixed inset-0 w-full h-full touch-none select-none overflow-hidden af-room-paper">
 			<!-- Main Drawing Canvas (Bottom Layer) -->
 			<canvas
 				ref="canvasRef"
+				data-testid="room-canvas"
 				:key="mainCanvasGeneration"
 				@dblclick="initialSceneReady && userStore.roomRole !== 'viewer' && roomPointerControllerRef?.editSelectedText($event)"
-				@pointerdown="initialSceneReady && userStore.roomRole !== 'viewer' && startDrawing($event)"
+				@pointerdown="initialSceneReady && userStore.roomRole !== 'viewer' && !dismissAllOpenMenus() && startDrawing($event)"
 				@pointermove="userStore.roomRole !== 'viewer' && draw($event)"
 				@pointerup="userStore.roomRole !== 'viewer' && stopDrawing($event)"
 				@pointercancel="userStore.roomRole !== 'viewer' && stopDrawing($event)"
@@ -1096,7 +1331,7 @@
 					'cursor-none': currentTool === 'eraser' || currentTool === 'object-eraser',
 					'cursor-crosshair': currentTool !== 'cursor' && currentTool !== 'eraser' && currentTool !== 'object-eraser',
 				}"
-				:style="currentTool === 'cursor' ? { cursor: canvasCursor } : undefined"
+				:style="currentTool === 'cursor' || selectedCommandIds.size > 0 ? { cursor: canvasCursor } : undefined"
 			></canvas>
 
 			<!-- UI Overlay Canvas (Top Layer: Cursors, Select Box) -->
@@ -1106,36 +1341,131 @@
 			></canvas>
 		</div>
 
-		<RoomToolbar v-if="userStore.roomRole !== 'viewer'" :inert="!initialSceneReady"
-			:active-menu="activeMenu"
-			:current-tool="currentTool"
-			:current-color="currentColor"
-			:current-size="currentSize"
-			:current-stroke-pattern="currentStrokePattern"
-			:current-sticker="currentSticker"
-			:is-fullscreen="isFullscreen"
-			:is-toolbar-collapsed="isToolbarCollapsed"
-			:toggle-fullscreen="roomHeaderController.toggleFullscreen"
-			:toggle-menu="roomToolController.toggleMenu"
-			:set-tool="roomEditorController.setTool"
-			:set-color="roomEditorController.setColor"
+		<!-- Ephemeral APG Overlay -->
+		<RoomEphemeralOverlay
+			ref="ephemeralOverlayRef"
+			:user-id="userId"
+			:user-name="username"
+			:is-owner="userStore.roomRole === 'owner'"
+			:page-id="currentPageId"
+			:cursor-x="cursorX"
+			:cursor-y="cursorY"
+			:on-broadcast="(data) => roomCollabTransport.send('apg-ephemeral', data)"
+			:on-dot-vote-state-change="(state) => { dotVoteState = state; }"
+			:on-overlay-tool-change="(state) => { overlayToolState = state; if (state.mode === 'none' && (apgPreview?.pluginId === 'aevia.laser-pointer' || apgPreview?.pluginId === 'aevia.spotlight')) apgPreview = null; }"
+			:on-dismiss-menus="dismissAllOpenMenus"
+		/>
+		<RoomDesignGuidesOverlay
+			ref="designGuidesRef"
+			:get-source-canvas="() => canvasRef"
+		/>
+
+		<!-- Multi-Selection Magic Tidy Action Bar -->
+		<transition
+			enter-active-class="transition duration-200 ease-out"
+			enter-from-class="opacity-0 translate-y-2 scale-95"
+			enter-to-class="opacity-100 translate-y-0 scale-100"
+			leave-active-class="transition duration-150 ease-in"
+			leave-from-class="opacity-100 translate-y-0 scale-100"
+			leave-to-class="opacity-0 translate-y-2 scale-95"
+		>
+			<div
+				v-if="userStore.roomRole !== 'viewer' && selectedCommandIds.size >= 2 && interactionMode === 'none' && !showTimelapse"
+				class="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 af-room-popover af-room-ribbon-bar rounded-2xl px-2 py-1.5 flex items-center gap-1.5"
+			>
+				<span class="text-[11px] font-bold text-slate-400 px-2 tabular-nums">已选 {{ selectedCommandIds.size }} 项</span>
+				<button
+					type="button"
+					@click="roomPointerControllerRef?.tidySelectedElements('grid')"
+					class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold transition-colors cursor-pointer"
+				>
+					<LayoutGrid class="w-3.5 h-3.5" />
+					<span>整齐排列</span>
+				</button>
+				<button
+					type="button"
+					@click="roomPointerControllerRef?.tidySelectedElements('byColor')"
+					class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-600 text-xs font-bold transition-colors cursor-pointer"
+				>
+					<Palette class="w-3.5 h-3.5" />
+					<span>按色归类</span>
+				</button>
+			</div>
+		</transition>
+
+		<div
+			:class="{
+				'af-room-chrome-hidden': roomTransition.isCurtainVisible.value && !roomTransition.isFocusingOut.value,
+				'af-chrome-enter-bottom': roomTransition.justRevealed.value,
+			}"
+		>
+			<RoomToolbar ref="roomToolbarRef" v-if="userStore.roomRole !== 'viewer' && !showTimelapse" :inert="!initialSceneReady"
+				:active-menu="activeMenu"
+				:current-tool="currentTool"
+				:current-color="currentColor"
+				:current-size="currentSize"
+				:current-stroke-pattern="currentStrokePattern"
+				:current-sticker="currentSticker"
 				:apg-palettes="apgPalettes"
 				:apg-brushes="apgBrushes"
 				:apg-tools="apgTools"
-				:activate-apg-tool="activateApgTool"
-				:activate-apg-brush="activateApgBrush"
+				:apg-toolbar-items="apgToolbarItems"
+				:apg-commands="apgCommands"
+				:apg-busy="apgBusy"
+				:apg-ready="initialSceneReady && !isReconnecting"
+				:dot-vote-state="dotVoteState"
+				:overlay-tool-state="overlayToolState"
+				:on-toggle-dot-vote-brush="() => ephemeralOverlayRef?.toggleDotVoteBrush()"
+				:activate-apg-tool="(tool) => { ephemeralOverlayRef?.exitMode(); activateApgTool(tool); }"
+				:activate-apg-brush="(brush) => { ephemeralOverlayRef?.exitMode(); activateApgBrush(brush); }"
 				:toggle-apg-palette="toggleApgPalette"
-			:set-stroke-pattern="roomToolController.setStrokePattern"
-			:set-sticker="roomToolController.setSticker"
-			:clear-canvas="roomCommandController.clearCanvas"
-			:undo="roomCommandController.undo"
-			:redo="roomCommandController.redo"
-			:update-current-size="roomToolController.updateCurrentSize"
-			:set-size-preview="roomToolController.setSizePreview"
-			:on-toggle-collapsed="(collapsed) => (isToolbarCollapsed = collapsed)"
+				:run-apg-command="runApgCommand"
+				:on-open-plugin-manager="() => { showPluginPanel = true; }"
+				:is-fullscreen="isFullscreen"
+				:is-toolbar-collapsed="isToolbarCollapsed"
+				:snap-to-shape="snapToShape"
+				:toggle-fullscreen="roomHeaderController.toggleFullscreen"
+				:toggle-menu="(menu) => {
+					if ((menu === 'pen' || menu === 'eraser') && (overlayToolState.mode !== 'none' || dotVoteState.brushing)) {
+						ephemeralOverlayRef?.exitMode();
+						roomEditorController.setTool(menu);
+						activeMenu = null;
+						return;
+					}
+					roomToolController.toggleMenu(menu);
+				}"
+				:set-tool="(tool) => { ephemeralOverlayRef?.exitMode(); roomEditorController.setTool(tool); }"
+				:set-color="roomEditorController.setColor"
+				:set-stroke-pattern="roomToolController.setStrokePattern"
+				:set-sticker="roomToolController.setSticker"
+				:clear-canvas="roomCommandController.clearCanvas"
+				:undo="roomCommandController.undo"
+				:redo="roomCommandController.redo"
+				:update-current-size="roomToolController.updateCurrentSize"
+				:set-size-preview="roomToolController.setSizePreview"
+				:on-toggle-collapsed="(collapsed) => (isToolbarCollapsed = collapsed)"
+				:on-toggle-snap-to-shape="(enabled) => (snapToShape = enabled)"
+			/>
+		</div>
+		<ApgPanel
+			:catalog="apgCatalog"
+			:enabled="apgEnabled"
+			:busy="apgBusy"
+			:preview="apgPreview"
+			:ready="initialSceneReady && !isReconnecting"
+			:visible="showPluginPanel"
+			:is-owner="userStore.roomRole === 'owner'"
+			:room-disabled-ids="roomPluginDisabledIds"
+			:user-global-enabled="getUserGlobalEnabled"
+			:user-room-override="getUserRoomOverride"
+			@toggle="toggleApgPlugin"
+			@toggle-room-owner="toggleRoomOwnerPlugin"
+			@toggle-user-room-override="toggleUserRoomPluginOverride"
+			@run="runApgCommand"
+			@close="apgPreview = null"
+			@close-panel="showPluginPanel = false"
 		/>
-		<ApgPanel :catalog="apgCatalog" :enabled="apgEnabled" :busy="apgBusy" :preview="apgPreview" :ready="initialSceneReady && !isReconnecting" @toggle="toggleApgPlugin" @run="runApgCommand" @close="apgPreview = null" />
-		<div v-if="!initialSceneReady" class="fixed inset-0 z-[60] flex items-center justify-center bg-white/30" role="status" aria-live="polite">
+		<div v-if="!initialSceneReady && !roomTransition.isCurtainVisible.value" class="fixed inset-0 z-[60] flex items-center justify-center bg-white/30" role="status" aria-live="polite">
 			<div class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 shadow-sm">正在准备画布…</div>
 		</div>
 	</div>

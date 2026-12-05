@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.studio-timer",
+  "name": "协作倒计时",
+  "version": "1.0.0",
+  "scope": "system",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "timer-setup",
+        "label": "发起自定义倒计时"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "hanging-timer",
+        "label": "倒计时",
+        "description": "自定义时长与主题，全房悬挂同步吊钟",
+        "placement": "more",
+        "kind": "command",
+        "icon": "timer",
+        "command": "timer-setup"
+      }
+    ]
+  }
+}

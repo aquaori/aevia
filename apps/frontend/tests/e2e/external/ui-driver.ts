@@ -87,13 +87,13 @@ export const ROOM_RENDER_MEASUREMENT_SCRIPT = (config: {
 		while (performance.now() < timeoutAt) {
 			if (
 				window.__externalCanvasObserver &&
-				document.querySelector("canvas")
+				document.querySelector('[data-testid="room-canvas"]')
 			) {
 				break;
 			}
 			await waitFrame();
 		}
-		if (!window.__externalCanvasObserver || !document.querySelector("canvas")) {
+		if (!window.__externalCanvasObserver || !document.querySelector('[data-testid="room-canvas"]')) {
 			throw new Error("room render measurement timeout: canvas observer unavailable");
 		}
 		const observer = window.__externalCanvasObserver;
@@ -206,7 +206,7 @@ export const openRoomPage = async (
 		localStorage.setItem("wb_username", userName);
 	}, { token: user.token, userName: user.userName, userId: user.userId, expiresAt: user.expiresAt ?? null });
 	await page.goto(`${config.frontendUrl}/room`);
-	await page.locator("canvas").first().waitFor({ timeout: 30000 });
+	await page.getByTestId("room-canvas").waitFor({ timeout: 30000 });
 	await page.locator('[role="status"]').filter({ hasText: "正在准备画布" }).waitFor({ state: "hidden", timeout: 30000 });
 	await installCanvasObserver(page);
 	} catch (error) {
@@ -252,7 +252,7 @@ export const openMeasuredRoomPage = async (
 	await beforeNavigation?.(page);
 	await page.goto(`${config.frontendUrl}/room`);
 	const concurrentAction = afterNavigation?.(page);
-	await page.locator("canvas").first().waitFor({ timeout: config.caseTimeoutMs });
+	await page.getByTestId("room-canvas").waitFor({ timeout: config.caseTimeoutMs });
 	await page.locator('[role="status"]').filter({ hasText: "正在准备画布" }).waitFor({ state: "hidden", timeout: config.caseTimeoutMs });
 	await page.evaluate(() => document.fonts.ready);
 	if (config.labEnabled) {
@@ -269,7 +269,7 @@ export const openMeasuredRoomPage = async (
 		} }).__externalRoomRenderMeasurement
 	);
 	if (!initialRender) throw new Error("Room measurement was not installed");
-	await page.locator("canvas").first().waitFor({ timeout: 30000 });
+	await page.getByTestId("room-canvas").waitFor({ timeout: 30000 });
 	await installCanvasObserver(page);
 
 	return {

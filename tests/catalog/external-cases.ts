@@ -39,6 +39,30 @@ export const EXTERNAL_CASES = {
 		oracle: "the expected page region is nonblank while the other page's region remains blank, then the checks reverse after navigation",
 		ciRequired: true,
 	},
+	entryViews: {
+		id: "entry-views",
+		capability: "public room creation, protected invite and first drawing on a narrow viewport",
+		oracle: "keyboard account dialog, created room, wrong-password retry, and the owner sees the first invited guest stroke",
+		ciRequired: true,
+	},
+	apgOverlays: {
+		id: "apg-overlays",
+		capability: "remote chat, laser, reactions and spotlight",
+		oracle: "the peer sees the comment and effect pixels, then receives normal ink after exiting the effects",
+		ciRequired: true,
+	},
+	apgActivities: {
+		id: "apg-activities",
+		capability: "shared countdown, dot voting and option polling",
+		oracle: "votes converge, a late participant sees active sessions, and ending the sessions removes the plaques",
+		ciRequired: true,
+	},
+	apgStudio: {
+		id: "apg-studio",
+		capability: "templates, local guides, snapshot comparison and PNG export",
+		oracle: "the peer sees the template; undo preserves prior ink; local guides and snapshots stay local; decoded PNG contains the ink",
+		ciRequired: true,
+	},
 	apgBusiness: {
 		id: "apg-official-business",
 		capability: "signed official APG execution, CAS state and plugin-independent replay",

@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 2,
+  "apiVersion": 1,
+  "id": "aevia.spotlight",
+  "name": "聚光灯讲解",
+  "version": "1.0.0",
+  "scope": "system",
+  "main": "main.js",
+  "permissions": [
+    "realtime.ephemeral",
+    "ui.preview"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "toggle-spotlight",
+        "label": "聚光灯讲解"
+      },
+      {
+        "id": "clear",
+        "label": "关闭聚光灯"
+      }
+    ],
+    "toolbarItems": [
+      {
+        "id": "spotlight-tool",
+        "label": "聚光灯",
+        "description": "全房互斥聚焦光标区域讲解，按 Esc 退出",
+        "placement": "more",
+        "kind": "command",
+        "icon": "flashlight",
+        "command": "toggle-spotlight"
+      }
+    ]
+  }
+}

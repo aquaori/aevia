@@ -107,7 +107,7 @@ describe("feature obligation catalog", () => {
 
 		// 40 pre-APG routes plus the four /api/apg/* surfaces.
 		expect(counts.http?.size).toBe(44);
-		expect(counts.ws?.size).toBe(19);
+		expect(counts.ws?.size).toBe(20);
 		expect(counts.scene?.size).toBe(10);
 		expect(counts.frontend?.size).toBe(17);
 	});

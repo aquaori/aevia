@@ -44,6 +44,20 @@ The existing Go, Vitest unit/module/browser, and external suites remain in place
 - A locked temporary Windows executable may be retained with a warning; this cannot prevent a terminal report. Every service generation uses a unique SQLite filename.
 - Fuzzing uses the supported GOCACHE environment variable with a workspace-local cache under tests/.tmp/go-fuzz-cache. It does not require write access to the user's global Go fuzz cache; the first compilation may take longer.
 
+## Comparing correctness coverage
+
+Run `npm run test:ci` on the clean base and candidate with the same browser and toolchain.
+From the candidate checkout run:
+
+```text
+npx tsx tests/report/coverage-diff.ts <base-run-directory> <candidate-run-directory>
+```
+
+Review coverage by language and per changed module, alongside the unresolved feature obligations.
+Require executable evidence for new permission, persistence, collaboration and entry behavior.
+Record failures separately from completed coverage comparisons. For executable APG plugins,
+count tested manifest commands and browser-visible outcomes separately from TS and Go percentages.
+
 ## Remaining acceptance work
 
 Full default boundary scales, actual CI-host race execution, host-specific performance calibration, E2E coverage union, and checkpoint restoration require separate evidence. The module/feature inventories remain test debt and do not imply complete product coverage. Do not describe these as verified or claim 95% overall completion from passing smoke alone.

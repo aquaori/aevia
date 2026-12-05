@@ -135,6 +135,160 @@ const drawQuadratic = (
 	ctx.lineCap = previousLineCap;
 };
 
+export interface StickyPaperTheme {
+	id: string;
+	label: string;
+	fillColor: string;
+	bgStart: string;
+	bgEnd: string;
+	border: string;
+	shadow: string;
+	swatch: string;
+}
+
+export const STICKY_THEMES: readonly StickyPaperTheme[] = [
+	{
+		id: "yellow",
+		label: "暖阳黄",
+		fillColor: "#fff7cc",
+		bgStart: "#fefce8",
+		bgEnd: "#fef08a",
+		border: "rgba(234, 179, 8, 0.48)",
+		shadow: "rgba(180, 130, 15, 0.15)",
+		swatch: "#fef08a",
+	},
+	{
+		id: "pink",
+		label: "樱花粉",
+		fillColor: "#fce7f3",
+		bgStart: "#fdf2f8",
+		bgEnd: "#fbcfe8",
+		border: "rgba(244, 114, 182, 0.45)",
+		shadow: "rgba(190, 24, 93, 0.12)",
+		swatch: "#fbcfe8",
+	},
+	{
+		id: "indigo",
+		label: "靛蓝纸",
+		fillColor: "#eef2ff",
+		bgStart: "#f5f7ff",
+		bgEnd: "#e0e7ff",
+		border: "rgba(129, 140, 248, 0.48)",
+		shadow: "rgba(79, 70, 229, 0.14)",
+		swatch: "#c7d2fe",
+	},
+	{
+		id: "mint",
+		label: "薄荷绿",
+		fillColor: "#dcfce7",
+		bgStart: "#f0fdf4",
+		bgEnd: "#bbf7d0",
+		border: "rgba(52, 211, 153, 0.48)",
+		shadow: "rgba(5, 150, 105, 0.12)",
+		swatch: "#bbf7d0",
+	},
+] as const;
+
+export const resolveStickyTheme = (fillColor?: string): StickyPaperTheme => {
+	const normalized = (fillColor || "").trim().toLowerCase();
+	return STICKY_THEMES.find((theme) => theme.fillColor.toLowerCase() === normalized) ?? STICKY_THEMES[0]!;
+};
+
+const drawRoundedQuad = (
+	ctx: DrawingContext,
+	pts: { x: number; y: number }[],
+	radii: [number, number, number, number]
+) => {
+	const [p0, p1, p2, p3] = pts as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+	const lerpPt = (a: { x: number; y: number }, b: { x: number; y: number }, dist: number) => {
+		const len = Math.max(1e-6, Math.hypot(b.x - a.x, b.y - a.y));
+		const t = Math.min(0.45, dist / len);
+		return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+	};
+	const c0End = lerpPt(p0, p1, radii[0]);
+	const c1Start = lerpPt(p1, p0, radii[1]);
+	const c1End = lerpPt(p1, p2, radii[1]);
+	const c2Start = lerpPt(p2, p1, radii[2]);
+	const c2End = lerpPt(p2, p3, radii[2]);
+	const c3Start = lerpPt(p3, p2, radii[3]);
+	const c3End = lerpPt(p3, p0, radii[3]);
+	const c0Start = lerpPt(p0, p3, radii[0]);
+
+	ctx.beginPath();
+	ctx.moveTo(c0End.x, c0End.y);
+	ctx.lineTo(c1Start.x, c1Start.y);
+	ctx.quadraticCurveTo(p1.x, p1.y, c1End.x, c1End.y);
+	ctx.lineTo(c2Start.x, c2Start.y);
+	ctx.quadraticCurveTo(p2.x, p2.y, c2End.x, c2End.y);
+	ctx.lineTo(c3Start.x, c3Start.y);
+	ctx.quadraticCurveTo(p3.x, p3.y, c3End.x, c3End.y);
+	ctx.lineTo(c0Start.x, c0Start.y);
+	ctx.quadraticCurveTo(p0.x, p0.y, c0End.x, c0End.y);
+	ctx.closePath();
+};
+
+const drawStickyWashiTape = (
+	ctx: DrawingContext,
+	corners: { x: number; y: number }[]
+) => {
+	const topLeft = corners[0]!;
+	const topRight = corners[1]!;
+	const bottomLeft = corners[3]!;
+	const edgeX = topRight.x - topLeft.x;
+	const edgeY = topRight.y - topLeft.y;
+	const widthPx = Math.hypot(edgeX, edgeY);
+	const downX = bottomLeft.x - topLeft.x;
+	const downY = bottomLeft.y - topLeft.y;
+	const heightPx = Math.hypot(downX, downY);
+	if (widthPx < 24 || heightPx < 24) return;
+
+	const ux = edgeX / widthPx;
+	const uy = edgeY / widthPx;
+	const vx = downX / heightPx;
+	const vy = downY / heightPx;
+
+	// Subtle hand-taped tilt (-1.6deg) along the paper's local top edge
+	const tilt = -0.028;
+	const cosT = Math.cos(tilt);
+	const sinT = Math.sin(tilt);
+	const tx = ux * cosT - uy * sinT;
+	const ty = ux * sinT + uy * cosT;
+	const nx = vx * cosT - vy * sinT;
+	const ny = vx * sinT + vy * cosT;
+
+	const centerX = (topLeft.x + topRight.x) / 2;
+	const centerY = (topLeft.y + topRight.y) / 2;
+	const tapeW = Math.max(42, Math.min(76, widthPx * 0.28));
+	const tapeH = Math.max(14, Math.min(20, heightPx * 0.12));
+	const hw = tapeW / 2;
+	const hh = tapeH / 2;
+
+	const tapePts = [
+		{ x: centerX - tx * hw - nx * hh, y: centerY - ty * hw - ny * hh },
+		{ x: centerX + tx * hw - nx * hh, y: centerY + ty * hw - ny * hh },
+		{ x: centerX + tx * hw + nx * hh, y: centerY + ty * hw + ny * hh },
+		{ x: centerX - tx * hw + nx * hh, y: centerY - ty * hw + ny * hh },
+	];
+
+	ctx.save();
+	ctx.shadowColor = "rgba(15, 23, 42, 0.11)";
+	ctx.shadowBlur = 6;
+	ctx.shadowOffsetX = 0;
+	ctx.shadowOffsetY = 2;
+	drawRoundedQuad(ctx, tapePts, [4, 4, 4, 4]);
+	const tapeGrad = ctx.createLinearGradient(tapePts[0]!.x, tapePts[0]!.y, tapePts[2]!.x, tapePts[2]!.y);
+	tapeGrad.addColorStop(0, "rgba(255, 255, 255, 0.88)");
+	tapeGrad.addColorStop(1, "rgba(248, 250, 252, 0.72)");
+	ctx.fillStyle = tapeGrad;
+	ctx.fill();
+
+	ctx.shadowColor = "transparent";
+	ctx.lineWidth = 1;
+	ctx.strokeStyle = "rgba(15, 23, 42, 0.08)";
+	ctx.stroke();
+	ctx.restore();
+};
+
 export const drawPrimitive = (
 	ctx: DrawingContext,
 	atom: RenderAtom,
@@ -225,13 +379,14 @@ export const drawPrimitive = (
 			ctx.restore();
 			return;
 		}
-		if (atom.toolId === "sticky") {
-			ctx.shadowColor = "rgba(71, 59, 30, 0.18)";
-			ctx.shadowBlur = 14;
+		const stickyTheme = atom.toolId === "sticky" ? resolveStickyTheme(atom.style.fillColor) : null;
+		if (stickyTheme) {
+			ctx.shadowColor = stickyTheme.shadow;
+			ctx.shadowBlur = 20;
 			ctx.shadowOffsetX = 0;
-			ctx.shadowOffsetY = 7;
-			ctx.lineWidth = Math.max(0.5, matrixScale(matrix));
-			ctx.strokeStyle = "rgba(171, 145, 56, 0.26)";
+			ctx.shadowOffsetY = 10;
+			ctx.lineWidth = Math.max(1, 1.25 * matrixScale(matrix));
+			ctx.strokeStyle = stickyTheme.border;
 			ctx.setLineDash([]);
 		}
 		const box = atom.box;
@@ -268,34 +423,33 @@ export const drawPrimitive = (
 				ctx.moveTo(end.x, end.y);
 				ctx.lineTo(end.x - head * Math.cos(angle + Math.PI / 6), end.y - head * Math.sin(angle + Math.PI / 6));
 			}
+		} else if (atom.shapeKind === "rounded-rectangle" && stickyTheme) {
+			const s = Math.max(0.5, matrixScale(matrix));
+			drawRoundedQuad(ctx, corners, [4 * s, 12 * s, 16 * s, 16 * s]);
 		} else if (atom.shapeKind === "rounded-rectangle") {
 			const radius = Math.min(box.width, box.height) * 0.12;
-			const radiusX = atom.toolId === "sticky" ? Math.min(box.width / 2, 10 / logicalWidth) : radius;
-			const radiusY = atom.toolId === "sticky" ? Math.min(box.height / 2, 10 / logicalHeight) : radius;
-			const bottomRightX = atom.toolId === "sticky" ? Math.min(box.width / 2, 18 / logicalWidth) : radius;
-			const bottomRightY = atom.toolId === "sticky" ? Math.min(box.height / 2, 18 / logicalHeight) : radius;
 			const pixel = (x: number, y: number) => {
 				const point = transformPoint(matrix, x, y);
 				return { x: point.x * logicalWidth, y: point.y * logicalHeight };
 			};
-			const start = pixel(box.minX + radiusX, box.minY);
+			const start = pixel(box.minX + radius, box.minY);
 			ctx.moveTo(start.x, start.y);
-			const topRightStart = pixel(box.maxX - radiusX, box.minY);
+			const topRightStart = pixel(box.maxX - radius, box.minY);
 			const topRightCorner = pixel(box.maxX, box.minY);
-			const topRightEnd = pixel(box.maxX, box.minY + radiusY);
+			const topRightEnd = pixel(box.maxX, box.minY + radius);
 			ctx.lineTo(topRightStart.x, topRightStart.y);
 			ctx.quadraticCurveTo(topRightCorner.x, topRightCorner.y, topRightEnd.x, topRightEnd.y);
-			const bottomRightStart = pixel(box.maxX, box.maxY - bottomRightY);
+			const bottomRightStart = pixel(box.maxX, box.maxY - radius);
 			const bottomRightCorner = pixel(box.maxX, box.maxY);
-			const bottomRightEnd = pixel(box.maxX - bottomRightX, box.maxY);
+			const bottomRightEnd = pixel(box.maxX - radius, box.maxY);
 			ctx.lineTo(bottomRightStart.x, bottomRightStart.y);
 			ctx.quadraticCurveTo(bottomRightCorner.x, bottomRightCorner.y, bottomRightEnd.x, bottomRightEnd.y);
-			const bottomLeftStart = pixel(box.minX + radiusX, box.maxY);
+			const bottomLeftStart = pixel(box.minX + radius, box.maxY);
 			const bottomLeftCorner = pixel(box.minX, box.maxY);
-			const bottomLeftEnd = pixel(box.minX, box.maxY - radiusY);
+			const bottomLeftEnd = pixel(box.minX, box.maxY - radius);
 			ctx.lineTo(bottomLeftStart.x, bottomLeftStart.y);
 			ctx.quadraticCurveTo(bottomLeftCorner.x, bottomLeftCorner.y, bottomLeftEnd.x, bottomLeftEnd.y);
-			const topLeftStart = pixel(box.minX, box.minY + radiusY);
+			const topLeftStart = pixel(box.minX, box.minY + radius);
 			const topLeftCorner = pixel(box.minX, box.minY);
 			ctx.lineTo(topLeftStart.x, topLeftStart.y);
 			ctx.quadraticCurveTo(topLeftCorner.x, topLeftCorner.y, start.x, start.y);
@@ -305,30 +459,16 @@ export const drawPrimitive = (
 			for (let index = 1; index < corners.length; index += 1) ctx.lineTo(corners[index]!.x, corners[index]!.y);
 			ctx.closePath();
 		}
-		if (atom.toolId === "sticky") {
+		if (stickyTheme) {
 			const gradient = ctx.createLinearGradient(corners[0]!.x, corners[0]!.y, corners[2]!.x, corners[2]!.y);
-			gradient.addColorStop(0, "#fffbea");
-			gradient.addColorStop(1, "#fff3ba");
+			gradient.addColorStop(0, stickyTheme.bgStart);
+			gradient.addColorStop(1, stickyTheme.bgEnd);
 			ctx.fillStyle = gradient;
 			ctx.fill();
 		} else if (atom.style.fillColor) ctx.fill();
 		ctx.stroke();
-		if (atom.toolId === "sticky") {
-			ctx.shadowColor = "transparent";
-			const foldX = Math.min(box.width / 2, 26 / Math.max(1, logicalWidth));
-			const foldY = Math.min(box.height / 2, 26 / Math.max(1, logicalHeight));
-			const fold = [
-				transformPoint(matrix, box.maxX - foldX, box.maxY),
-				transformPoint(matrix, box.maxX, box.maxY - foldY),
-				transformPoint(matrix, box.maxX, box.maxY),
-			];
-			ctx.beginPath();
-			ctx.moveTo(fold[0]!.x * logicalWidth, fold[0]!.y * logicalHeight);
-			ctx.lineTo(fold[1]!.x * logicalWidth, fold[1]!.y * logicalHeight);
-			ctx.lineTo(fold[2]!.x * logicalWidth, fold[2]!.y * logicalHeight);
-			ctx.closePath();
-			ctx.fillStyle = "#fffdf4";
-			ctx.fill();
+		if (stickyTheme) {
+			drawStickyWashiTape(ctx, corners);
 		}
 	} else if (atom.primitive === "glyph") {
 		ctx.fillStyle = atom.style.color;

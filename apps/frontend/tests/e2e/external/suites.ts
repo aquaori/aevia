@@ -46,6 +46,8 @@ import { runHistoryBackfill } from "./history-backfill";
 import { startConcurrencyDiagnostics } from "./concurrency-diagnostics";
 import { runApgBusiness } from "./apg-business";
 import { runNativePluginTools } from "./native-plugin-tools";
+import { runEntryViews } from "./entry-views";
+import { runApgActivities, runApgOverlays, runApgStudio } from "./apg-interactive";
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -628,7 +630,7 @@ const openBoundaryRoomPage = async (context: SuiteContext, user: { token: string
 				timeout: context.config.caseTimeoutMs,
 			});
 			phase = "wait-canvas";
-			await probe.page.locator("canvas").first().waitFor({ timeout: context.config.caseTimeoutMs });
+			await probe.page.getByTestId("room-canvas").waitFor({ timeout: context.config.caseTimeoutMs });
 			if (expectedContent) {
 				phase = "wait-init-stream-final";
 				await probe.page.waitForFunction(() => {
@@ -1303,6 +1305,10 @@ export const runCorrectnessFull = async (context: SuiteContext): Promise<CaseRes
 	...(await optionalCase(context, EXTERNAL_CASES.historyBackfill.id, () => runHistoryBackfill(context))),
 	...(await optionalCase(context, EXTERNAL_CASES.apgBusiness.id, () => runApgBusiness(context))),
 	...(await optionalCase(context, EXTERNAL_CASES.nativePluginTools.id, () => runNativePluginTools(context))),
+	...(await optionalCase(context, EXTERNAL_CASES.entryViews.id, () => runEntryViews(context))),
+	...(await optionalCase(context, EXTERNAL_CASES.apgOverlays.id, () => runApgOverlays(context))),
+	...(await optionalCase(context, EXTERNAL_CASES.apgActivities.id, () => runApgActivities(context))),
+	...(await optionalCase(context, EXTERNAL_CASES.apgStudio.id, () => runApgStudio(context))),
 	...(await optionalCase(context, EXTERNAL_CASES.concurrentCrossing.id, async () => {
 		const dir = artifactDir(context, EXTERNAL_CASES.concurrentCrossing.id);
 		const { users } = await createRoomWithUsers(context.config, ["CrossA", "CrossB"]);
@@ -1399,7 +1405,7 @@ export const runCorrectnessFull = async (context: SuiteContext): Promise<CaseRes
 			{ timeout: 5000 }
 		);
 		await waitForPageIndicator("1/2");
-		const canvasBounds = await observer.page.locator("canvas").first().boundingBox();
+		const canvasBounds = await observer.page.getByTestId("room-canvas").boundingBox();
 		if (!canvasBounds) throw new Error("multipage canvas bounds unavailable");
 		const regionSize = Math.max(96, Math.min(canvasBounds.width * 0.16, canvasBounds.height * 0.28));
 		const page0Region = roiAround(canvasBounds.width * 0.285, canvasBounds.height * 0.33, regionSize);

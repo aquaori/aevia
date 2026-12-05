@@ -13,6 +13,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/App.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -48,6 +53,11 @@
         {
           "kind": "browser",
           "file": "apps/frontend/tests/browser/apg-contributions.browser.spec.ts"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools",
+          "level": "e2e"
         }
       ]
     },
@@ -62,6 +72,68 @@
           "kind": "vitest",
           "file": "apps/frontend/src/components/roomComponents.spec.ts",
           "level": "module"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/components/RoomDesignGuidesOverlay.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomDesignGuidesOverlay.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/components/RoomEphemeralOverlay.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomEphemeralOverlay.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-overlays",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/components/RoomExportStudioModal.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomExportStudioModal.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
         }
       ]
     },
@@ -192,6 +264,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/components/RoomTimelapseBar.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomTimelapseBar.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/components/RoomToolbar.vue",
       "kind": "frontend",
       "path": "apps/frontend/src/components/RoomToolbar.vue",
@@ -210,6 +296,40 @@
         {
           "kind": "browser",
           "file": "apps/frontend/tests/browser/apg-contributions.browser.spec.ts"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-overlays",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/components/RoomTransitionCurtain.vue",
+      "kind": "frontend",
+      "path": "apps/frontend/src/components/RoomTransitionCurtain.vue",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -692,6 +812,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/apgManifestContract.unit.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/officialInteractivePlugins.unit.spec.ts",
+          "level": "unit"
         }
       ]
     },
@@ -720,6 +845,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/apgSandbox.unit.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/officialInteractivePlugins.unit.spec.ts",
+          "level": "unit"
         }
       ]
     },
@@ -734,6 +864,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/apgSandbox.unit.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/service/officialInteractivePlugins.unit.spec.ts",
+          "level": "unit"
         }
       ]
     },
@@ -952,6 +1087,30 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/service/exportRoomCanvas.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/service/exportRoomCanvas.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/components/roomComponents.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/components/roomComponents.spec.ts",
+          "level": "module"
+        },
+        {
+          "kind": "browser",
+          "file": "apps/frontend/tests/browser/room-export.browser.spec.ts",
+          "level": "browser-component"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/service/historyScheduling.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/service/historyScheduling.ts",
@@ -984,6 +1143,7 @@
       "kind": "frontend",
       "path": "apps/frontend/src/service/nativeToolPolicy.ts",
       "state": "covered",
+      "owner": "apps/frontend/src/service/nativeToolPolicy.unit.spec.ts",
       "evidence": [
         {
           "kind": "vitest",
@@ -994,8 +1154,7 @@
           "kind": "external",
           "caseId": "native-plugin-tools"
         }
-      ],
-      "owner": "apps/frontend/src/service/nativeToolPolicy.unit.spec.ts"
+      ]
     },
     {
       "id": "frontend:apps/frontend/src/service/pageHistoryCache.ts",
@@ -1102,6 +1261,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/service/roomCollabTransport.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
         }
       ]
     },
@@ -1231,6 +1395,20 @@
       "id": "frontend:apps/frontend/src/states/roomSessionState.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/states/roomSessionState.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/states/roomStates.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/states/roomStates.spec.ts",
+          "level": "unit"
+        }
+      ]
+    },
+    {
+      "id": "frontend:apps/frontend/src/states/roomTransitionState.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/states/roomTransitionState.ts",
       "state": "covered",
       "owner": "apps/frontend/src/states/roomStates.spec.ts",
       "evidence": [
@@ -1382,6 +1560,20 @@
       ]
     },
     {
+      "id": "frontend:apps/frontend/src/utils/shapeRecognizer.ts",
+      "kind": "frontend",
+      "path": "apps/frontend/src/utils/shapeRecognizer.ts",
+      "state": "covered",
+      "owner": "apps/frontend/src/utils/shapeRecognizer.spec.ts",
+      "evidence": [
+        {
+          "kind": "vitest",
+          "file": "apps/frontend/src/utils/shapeRecognizer.spec.ts",
+          "level": "unit"
+        }
+      ]
+    },
+    {
       "id": "frontend:apps/frontend/src/utils/type.ts",
       "kind": "frontend",
       "path": "apps/frontend/src/utils/type.ts",
@@ -1406,6 +1598,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/views/views.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -1420,6 +1617,11 @@
           "kind": "vitest",
           "file": "apps/frontend/src/views/views.spec.ts",
           "level": "module"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
         }
       ]
     },
@@ -1438,6 +1640,31 @@
         {
           "kind": "external",
           "caseId": "native-plugin-tools"
+        },
+        {
+          "kind": "external",
+          "caseId": "entry-views",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-overlays",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-activities",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "apg-studio",
+          "level": "e2e"
+        },
+        {
+          "kind": "external",
+          "caseId": "native-plugin-tools",
+          "level": "e2e"
         }
       ]
     },
@@ -1938,6 +2165,7 @@
       "kind": "go",
       "path": "apps/backend/internal/gateway/native_tool_policy.go",
       "state": "covered",
+      "owner": "apps/backend/internal/gateway/native_tool_policy_test.go",
       "evidence": [
         {
           "kind": "go",
@@ -1945,8 +2173,7 @@
           "file": "apps/backend/internal/gateway/native_tool_policy_test.go",
           "level": "unit"
         }
-      ],
-      "owner": "apps/backend/internal/gateway/native_tool_policy_test.go"
+      ]
     },
     {
       "id": "go:apps/backend/internal/gateway/origin.go",
@@ -2285,6 +2512,21 @@
       ]
     },
     {
+      "id": "go:apps/backend/internal/room/ephemeral.go",
+      "kind": "go",
+      "path": "apps/backend/internal/room/ephemeral.go",
+      "state": "covered",
+      "owner": "apps/backend/internal/room/ephemeral_test.go",
+      "evidence": [
+        {
+          "kind": "go",
+          "package": "./internal/room",
+          "file": "apps/backend/internal/room/ephemeral_test.go",
+          "level": "unit"
+        }
+      ]
+    },
+    {
       "id": "go:apps/backend/internal/room/event_decode.go",
       "kind": "go",
       "path": "apps/backend/internal/room/event_decode.go",
@@ -2364,6 +2606,7 @@
       "kind": "go",
       "path": "apps/backend/internal/room/native_tool_policy.go",
       "state": "covered",
+      "owner": "apps/backend/internal/room/native_tool_policy_test.go",
       "evidence": [
         {
           "kind": "go",
@@ -2371,8 +2614,7 @@
           "file": "apps/backend/internal/room/native_tool_policy_test.go",
           "level": "unit"
         }
-      ],
-      "owner": "apps/backend/internal/room/native_tool_policy_test.go"
+      ]
     },
     {
       "id": "go:apps/backend/internal/room/page_history.go",

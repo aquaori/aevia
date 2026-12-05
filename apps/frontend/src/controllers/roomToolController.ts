@@ -2,7 +2,7 @@
 import type { Ref } from "vue";
 import type { EditorTool, StrokePattern } from "@collaborative-whiteboard/shared";
 
-type ActiveMenu = "pen" | "eraser" | "color" | "more" | null;
+type ActiveMenu = "pen" | "eraser" | "color" | "more" | "plugins" | null;
 type Tool = EditorTool;
 
 interface RoomToolControllerOptions {

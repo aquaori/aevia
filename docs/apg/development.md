@@ -146,6 +146,17 @@ are the reference implementations:
 | `note-template` | system | `scene.write` + `ui.preview`, `sticky.create` + `text.create` in one bundle: a native note and caption, `Alt+Shift+5` |
 | `shared-counter` | system | `storage.shared` + `ui.preview`, revision CAS |
 | `scene-export` | user | `scene.read` + `ui.download` + `ui.preview`: reads the bounded snapshot, hands inert text to the host and triggers a JSON download, `Alt+Shift+4` |
+| `cursor-reactions` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: continuous emoji reaction spray brush |
+| `cursor-chat` | user | `realtime.ephemeral` + `toolbarItems`: Figma-style pinned canvas comment bubbles (`/`) |
+| `laser-pointer` | system | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: 1.4s rainbow laser trail |
+| `spotlight` | system | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: room-exclusive spotlight ring |
+| `studio-timer` | system | `realtime.ephemeral` + `toolbarItems`: customizable hanging countdown plaque |
+| `dot-voting` | system | `realtime.ephemeral` + `toolbarItems`: customizable canvas dot-voting tool |
+| `poll-voting` | system | `realtime.ephemeral` + `toolbarItems`: top-bar blind-until-voted multi-option room poll |
+| `studio-export` | user | `ui.download` + `toolbarItems` (`header-menu`): interactive Export Studio modal with live preview, crop region, and multi-page ZIP |
+| `board-templates` | system | `scene.write` + `ui.preview` + `toolbarItems`: one-click SWOT, Kanban, KPT, and Architecture native template boards |
+| `blueprint-guides` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: Rule-of-Thirds / Golden Ratio grids, draggable H/V guides, and redline distance ruler |
+| `snapshot-compare` | user | `realtime.ephemeral` + `ui.preview` + `toolbarItems`: capture before-snapshot and drag a live Before/After compare curtain |
 
 Guidelines that follow from the validator and broker:
 
@@ -246,7 +257,7 @@ npx tsx tests/run-system.ts --profile=single --only=case:apg-official-business -
 (`tests/run-system.ts:1639`). The case is registered as optional in
 `apps/frontend/tests/e2e/external/suites.ts`; the Lab fixture in `tests/lab/apg-fixture.ts`
 builds the CLI, generates a throwaway key, writes `trust.json`, and installs/enables the
-six official plugins with `APG_TRUST_POLICY=require-signed`. Set `AEVIA_TEST_APG=off`
+all official plugin directories with `APG_TRUST_POLICY=require-signed`. Set `AEVIA_TEST_APG=off`
 only to skip fixture provisioning for unrelated cases.
 
 This case passed on 2026-11-28 in Lab run
@@ -256,8 +267,8 @@ and what it does not.
 ## Adding a new official plugin
 
 1. Create `plugins/official/<name>/manifest.json` (and `main.js`, `assets/` if needed).
-2. If it is executable, add the directory name to `OFFICIAL_APG_IDS` in
-   `tests/lab/apg-fixture.ts` so the Lab fixture packs, signs, installs and enables it.
+2. Add command contract checks for executable packages. The Lab fixture packs, signs,
+   installs and enables every official plugin directory.
 3. If it needs a new E2E assertion, extend
    `apps/frontend/tests/e2e/external/apg-business.ts` or the case definition in
    `tests/catalog/external-cases.ts`; do not weaken existing thresholds.

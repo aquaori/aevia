@@ -767,7 +767,7 @@ export class SceneCore implements SceneCorePort {
 
 	getResizedTextBox(elementId: string, delta: AffineMatrix) {
 		const element = this.elements.get(elementId);
-		if (!element || element.descriptor.elementKind !== "text" || !element.descriptor.box) return null;
+		if (!element || (element.descriptor.elementKind !== "text" && element.descriptor.elementKind !== "sticky") || !element.descriptor.box) return null;
 		const inverse = invertMatrix(element.matrix);
 		if (!inverse) return null;
 		return transformBounds(multiplyMatrices(multiplyMatrices(inverse, delta), element.matrix), element.descriptor.box);
@@ -1265,6 +1265,9 @@ export class SceneCore implements SceneCorePort {
 		}
 		if (hydrated) return;
 		const element = this.createElement(elementId, pageId, payload.descriptor, order);
+		if (payload.descriptor.elementKind !== "path") {
+			this.pendingAppends.delete(elementId);
+		}
 		if (payload.descriptor.elementKind === "image" && payload.descriptor.asset && "kind" in payload.descriptor.asset) {
 			const box = payload.descriptor.box ?? EMPTY_BOX;
 			this.storeAtom(element, { atomId: `${elementId}:image:0`, elementId, elementRevision: element.revision, pageId, order,
@@ -1327,6 +1330,10 @@ export class SceneCore implements SceneCorePort {
 		operation: Extract<SceneOperationEnvelopeV2, { kind: "element.append" }>,
 		drain = true
 	): Generator<void> {
+		if (element && element.descriptor.elementKind !== "path") {
+			this.pendingAppends.delete(element.id);
+			return;
+		}
 		if (!element || operation.payload.sourceStart > element.points.length) {
 			const pending = this.pendingAppends.get(operation.elementId) ?? [];
 			if (element && pending.length >= 1024) { this.needsResync = true; return; }

@@ -57,7 +57,9 @@ const BOOT = `(() => {
     writeSharedState(value) { enqueue("storage.shared", value); },
     preview(text) { enqueue("ui.preview", text); },
     download(file) { enqueue("ui.download", file); },
-    mutate(request) { enqueue("scene.write", request); }
+    exportCanvas(options) { enqueue("ui.export", options); },
+    mutate(request) { enqueue("scene.write", request); },
+    broadcastEphemeral(payload) { enqueue("realtime.ephemeral", payload); }
   }), configurable: false, writable: false });
   return (raw) => {
     const invocation = parse(raw);

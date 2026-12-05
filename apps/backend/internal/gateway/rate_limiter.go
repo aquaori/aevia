@@ -232,7 +232,7 @@ func (l *wsEventLimiter) Allow(typ string) bool {
 }
 
 func isRealtimeEvent(typ string) bool {
-	return typ == "mouseMove" || typ == "mouseLeave" || typ == "box-selection"
+	return typ == "mouseMove" || typ == "mouseLeave" || typ == "box-selection" || typ == "apg-ephemeral"
 }
 
 // clientIPResolver turns a request into the identity used for per-IP rate and
