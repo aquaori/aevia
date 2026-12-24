@@ -335,8 +335,7 @@ export async function runMultiToolCollabWorkload(options: {
 			await drawLine(options.pageA, 220, 300, 620, 300, 16);
 		})(),
 		(async () => {
-			await options.pageB.locator('button[title="形状与内容"]').click();
-			await options.pageB.getByRole("button", { name: "矩形", exact: true }).click();
+			await selectMoreTool(options.pageB, "矩形");
 			await drawLine(options.pageB, 680, 160, 860, 300, 10);
 			await drawLine(options.pageB, 720, 340, 900, 460, 10);
 		})(),
@@ -347,8 +346,7 @@ export async function runMultiToolCollabWorkload(options: {
 		(async () => {
 			await options.pageA.locator("button").filter({ has: options.pageA.locator("svg.lucide-eraser") }).first().click();
 			await drawLine(options.pageA, 280, 200, 440, 290, 8);
-			await options.pageA.locator('button[title="形状与内容"]').click();
-			await options.pageA.getByRole("button", { name: "文字", exact: true }).click();
+			await selectMoreTool(options.pageA, "文字");
 			await drawLine(options.pageA, 160, 420, 400, 520, 8);
 			const editor = options.pageA.getByRole("dialog", { name: "文字编辑器" });
 			await editor.waitFor({ state: "visible" });
@@ -360,8 +358,7 @@ export async function runMultiToolCollabWorkload(options: {
 			await options.pageB.locator("button").filter({ has: options.pageB.locator("svg.lucide-mouse-pointer-2") }).first().click();
 			await drawLine(options.pageB, 660, 140, 880, 320, 6);
 			await drawLine(options.pageB, 760, 230, 810, 260, 6);
-			await options.pageB.locator('button[title="形状与内容"]').click();
-			await options.pageB.getByRole("button", { name: "便签", exact: true }).click();
+			await selectMoreTool(options.pageB, "便签");
 			await drawLine(options.pageB, 480, 420, 680, 540, 8);
 			const editor = options.pageB.getByRole("dialog", { name: "文字编辑器" });
 			await editor.waitFor({ state: "visible" });
