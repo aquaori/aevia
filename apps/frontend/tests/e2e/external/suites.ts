@@ -1347,8 +1347,12 @@ export const runCorrectnessFull = async (context: SuiteContext): Promise<CaseRes
 		const dir = artifactDir(context, EXTERNAL_CASES.lateJoiner.id);
 		const { roomId, users } = await createRoomWithUsers(context.config, ["LateA"]);
 		const pageA = await openRoomPage(context.browser, context.config, users[0]!);
+		const penOpener = pageA.page.getByRole("button", { name: "画笔工具", exact: true });
+		await penOpener.click();
+		await penOpener.locator("..").getByRole("button", { name: "钢笔", exact: true }).click();
 		await drawLine(pageA.page, 200, 200, 500, 380, 30);
 		await drawLine(pageA.page, 200, 420, 520, 220, 30);
+		await waitForNonBlankCanvas(pageA.page, { timeoutMs: 15000 });
 		await pageA.page.waitForTimeout(1000);
 		const lateUser = await joinRoom(context.config, roomId, "LateB");
 		const pageB = await openRoomPage(context.browser, context.config, lateUser);

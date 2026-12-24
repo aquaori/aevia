@@ -1082,6 +1082,7 @@
 						@click="props.toggleMenu('plugins')"
 						title="扩展互动工具"
 						aria-label="扩展互动工具"
+						:aria-expanded="props.activeMenu === 'plugins'"
 						class="p-2 hmd:p-3 cursor-pointer rounded-xl active:scale-95 transition-all relative z-10"
 						:class="
 							props.activeMenu === 'plugins'
