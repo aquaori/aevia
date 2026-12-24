@@ -381,13 +381,13 @@ export const drawPrimitive = (
 		}
 		const stickyTheme = atom.toolId === "sticky" ? resolveStickyTheme(atom.style.fillColor) : null;
 		if (stickyTheme) {
+			ctx.lineWidth = Math.max(1, 1.25 * matrixScale(matrix));
+			ctx.strokeStyle = stickyTheme.border;
+			ctx.setLineDash([]);
 			ctx.shadowColor = stickyTheme.shadow;
 			ctx.shadowBlur = 20;
 			ctx.shadowOffsetX = 0;
 			ctx.shadowOffsetY = 10;
-			ctx.lineWidth = Math.max(1, 1.25 * matrixScale(matrix));
-			ctx.strokeStyle = stickyTheme.border;
-			ctx.setLineDash([]);
 		}
 		const box = atom.box;
 		const corners = [
