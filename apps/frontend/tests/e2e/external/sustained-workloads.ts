@@ -335,6 +335,19 @@ export async function runMultiToolCollabWorkload(options: {
 			await drawLine(options.pageA, 220, 300, 620, 300, 16);
 		})(),
 		(async () => {
+	const selectMoreTool = async (page: Page, name: "矩形" | "文字" | "便签") => {
+		await page.waitForFunction(() => document.querySelector('[data-testid="room-canvas"]')?.getAttribute("aria-busy") === "false");
+		const opener = page.locator('button[title="形状与内容"]');
+		if (await opener.getAttribute("aria-expanded") !== "true") await opener.click();
+		const tool = opener.locator("..").getByRole("button", { name, exact: true });
+		await tool.click();
+		if (await opener.getAttribute("aria-expanded") === "true") await opener.click();
+		await tool.waitFor({ state: "hidden" });
+		await page.waitForFunction(
+			(expected) => document.querySelector('[data-testid="dock-temp-tool-btn"]')?.getAttribute("aria-label") === expected,
+			name,
+		);
+	};
 			await selectMoreTool(options.pageB, "矩形");
 			await drawLine(options.pageB, 680, 160, 860, 300, 10);
 			await drawLine(options.pageB, 720, 340, 900, 460, 10);
