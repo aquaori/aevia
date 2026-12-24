@@ -29,10 +29,11 @@ export async function runApgBusiness(context: SuiteContext): Promise<Omit<CaseRe
   let late: Awaited<ReturnType<typeof openRoomPage>> | undefined;
   try {
     const ensurePluginMenuOpen = async (client: typeof a) => {
-      const cmdBtn = client.page.locator('[data-apg-command="aevia.shared-counter:read"]');
-      if (!(await cmdBtn.isVisible().catch(() => false))) {
-        await client.page.getByRole("button", { name: "扩展互动工具", exact: true }).click({ timeout: 20000 });
+      const opener = client.page.getByRole("button", { name: "扩展互动工具", exact: true });
+      if (await opener.getAttribute("aria-expanded") !== "true") {
+        await opener.click({ timeout: 20000 });
       }
+      await client.page.locator('[data-apg-command="aevia.shared-counter:read"]').waitFor({ state: "visible", timeout: 20000 });
     };
     const run = async (client: typeof a, id: string, text: string) => {
       await ensurePluginMenuOpen(client);
