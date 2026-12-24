@@ -1318,6 +1318,7 @@
 			<canvas
 				ref="canvasRef"
 				data-testid="room-canvas"
+				:aria-busy="isDrawing"
 				:key="mainCanvasGeneration"
 				@dblclick="initialSceneReady && userStore.roomRole !== 'viewer' && roomPointerControllerRef?.editSelectedText($event)"
 				@pointerdown="initialSceneReady && userStore.roomRole !== 'viewer' && !dismissAllOpenMenus() && startDrawing($event)"
