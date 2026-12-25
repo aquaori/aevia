@@ -818,6 +818,7 @@ const runBoundaryHeapGrowth = async (context: SuiteContext) =>
 		let roomId: string | null = null;
 		let baselinePostGcHeapMb = 0;
 		let latestPostGcHeapMb = 0;
+		let peakJsHeapMb = 0;
 		let crashType = "none";
 
 		let probe: Awaited<ReturnType<typeof createBoundaryProbe>> | null = null;
