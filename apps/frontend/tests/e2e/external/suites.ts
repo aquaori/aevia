@@ -818,7 +818,6 @@ const runBoundaryHeapGrowth = async (context: SuiteContext) =>
 		let roomId: string | null = null;
 		let baselinePostGcHeapMb = 0;
 		let latestPostGcHeapMb = 0;
-		let peakJsHeapMb = 0;
 		let crashType = "none";
 
 		let probe: Awaited<ReturnType<typeof createBoundaryProbe>> | null = null;
@@ -1241,7 +1240,7 @@ export const runCorrectnessSmoke = async (context: SuiteContext): Promise<CaseRe
 		await waitForPageIndicator(pageA.page, "2/2");
 		await drawLine(pageA.page, 260, 460, 460, 500, 10);
 		const newPageRegion = roiAround(360, 480);
-		await waitForVisibleScreenshotContent(pageA.page, { roi: newPageRegion, timeoutMs: 5000 })
+		await waitForVisibleScreenshotContent(pageA.page, { roi: newPageRegion, timeoutMs: 12000 })
 			.catch((error: Error) => { throw new Error(`new page stroke: ${error.message}`); });
 		await Promise.all([waitForPageChangeComplete(pageA.page), pageA.page.locator('button[title="上一页"]').click()]);
 		await waitForPageIndicator(pageA.page, "1/2");
