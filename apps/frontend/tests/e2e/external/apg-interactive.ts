@@ -72,7 +72,7 @@ export const runApgOverlays = (context: SuiteContext) => withPeers(context, "apg
 	const inkRoi = { x: 345, y: 391, width: 370, height: 57 };
 	const beforeInk = await captureCanvasSample(b, inkRoi);
 	await a.keyboard.press("p");
-	await drawLine(a, 360, 405, 690, 430, 16);
+	await drawLine(a, 360, 440, 690, 420, 16);
 	await waitForCanvasChange(b, beforeInk, { roi: inkRoi, timeoutMs: timeout });
 });
 
@@ -126,7 +126,9 @@ export const runApgStudio = (context: SuiteContext) => withPeers(context, "apg-s
 	await drawLine(a, 55, 515, 140, 562, 14);
 	const { sample: preexisting } = await waitForCanvasChange(b, baseline, { roi: ink, timeoutMs: timeout }).catch(error => { throw new Error("Initial pen stroke missing from peer canvas", { cause: error }); });
 	const empty = await captureCanvasSample(b, template);
+	const authorEmpty = await captureCanvasSample(a, template);
 	await runTool(a, "board-templates:swot", "board-templates:board-templates-menu");
+	await waitForCanvasChange(a, authorEmpty, { roi: template, timeoutMs: timeout }).catch(error => { throw new Error("SWOT template missing from author canvas", { cause: error }); });
 	const { sample: inserted } = await waitForCanvasChange(b, empty, { roi: template, timeoutMs: timeout }).catch(error => { throw new Error("SWOT template missing from peer canvas", { cause: error }); });
 	await pressUndo(a);
 	await waitForCanvasChange(b, inserted, { roi: template, timeoutMs: timeout });

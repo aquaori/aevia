@@ -57,8 +57,8 @@ const styleContext = (ctx: DrawingContext, atom: RenderAtom, matrix: AffineMatri
 	ctx.fillStyle = atom.style.fillColor ?? atom.style.color;
 	ctx.lineCap = atom.toolId === "highlighter" ? "butt" : "round";
 	ctx.lineJoin = "round";
-	ctx.lineWidth = ("width" in atom ? atom.width : atom.style.size) * matrixScale(matrix);
-	ctx.setLineDash(dashFor(atom.style.strokePattern, ctx.lineWidth));
+	ctx.lineWidth = (atom.toolId === "sticky" ? 1.25 : "width" in atom ? atom.width : atom.style.size) * matrixScale(matrix);
+	ctx.setLineDash(atom.toolId === "sticky" ? [] : dashFor(atom.style.strokePattern, ctx.lineWidth));
 };
 
 const splitQuadratic = (atom: QuadraticAtom, start: number, end: number) => {
